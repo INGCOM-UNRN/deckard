@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Grafo de dependencias temáticas</h1>
+<p>Mapa de los prerrequisitos entre los {{ prerrequisitos | length }} ejes temáticos de la materia.
+Los ejercicios declaran sus dependencias con las etiquetas <code>dep:&lt;tema&gt;</code>.</p>
+{% if mermaid_source and prerrequisitos %}
+<section class="seccion">
+  <h2>Diagrama</h2>
+  <div class="grafo"><pre class="mermaid">{{ mermaid_source }}</pre></div>
+</section>
+{% endif %}
+<section class="seccion">
+  <h2>Prerrequisitos y habilitaciones</h2>
+  {% set habilita = {} %}
+  {% for h in habilitaciones %}{% set _ = habilita.update({h.tema: h.habilita}) %}{% endfor %}
+  <div class="tabla"><table>
+    <thead><tr><th>Eje temático</th><th>Unidad</th><th>Prerrequisitos</th><th>Habilita</th><th>Ejercicios</th><th>Carga</th></tr></thead>
+    <tbody>
+    {% for p in prerrequisitos %}
+      <tr>
+        <td>{% if p.href %}<a href="{{ p.href }}">{{ p.titulo }}</a>{% else %}{{ p.titulo }}{% endif %}<br><code class="tenue">{{ p.tema }}</code></td>
+        <td>{{ p.unidad }}</td>
+        <td>{% for r in p.requiere %}<code>dep:{{ r }}</code>{% if not loop.last %}, {% endif %}{% else %}<em>Raíz</em>{% endfor %}</td>
+        <td>{% for h in habilita.get(p.tema, []) %}<code>{{ h }}</code>{% if not loop.last %}, {% endif %}{% else %}<em>Terminal</em>{% endfor %}</td>
+        <td>{{ p.ejercicios }}</td>
+        <td>~{{ p.carga }} min</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% if rutas %}
+<section class="seccion">
+  <h2>Rutas de especialización</h2>
+  {% for r in rutas %}
+  <h3>{{ loop.index }}. {{ r.titulo }}</h3>
+  {% if r.descripcion %}<p>{{ r.descripcion }}</p>{% endif %}
+  <pre class="ruta">{{ r.camino }}</pre>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

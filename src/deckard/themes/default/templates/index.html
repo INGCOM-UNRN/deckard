@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import distribucion %}
+{% block contenido %}
+<section class="portada">
+  <h1>{{ sitio.titulo }}</h1>
+  <p class="bajada">Ejercicios prácticos de C con sus casos de prueba, pistas progresivas y paquetes
+  <code>.ripkg</code> para verificarlos en tu máquina con <code>ripley</code>.</p>
+  <ul class="metricas">
+    <li><strong>{{ estadisticas.ejercicios }}</strong> ejercicios</li>
+    <li><strong>{{ estadisticas.temas }}</strong> ejes temáticos</li>
+    <li><strong>{{ estadisticas.guias }}</strong> guías</li>
+    <li><strong>~{{ (estadisticas.minutos / 60) | round(1) }}</strong> horas de práctica</li>
+  </ul>
+</section>
+
+<section class="seccion" id="catalogo" data-catalogo>
+  <h2>Catálogo</h2>
+  <form class="filtros" role="search" aria-label="Filtrar ejercicios" onsubmit="return false">
+    <label>Buscar <input type="search" name="q" placeholder="título, id o etiqueta" autocomplete="off"></label>
+    <label>Unidad <select name="unidad"><option value="">Todas</option></select></label>
+    <label>Tema <select name="tema"><option value="">Todos</option></select></label>
+    <label>Bloom <select name="bloom"><option value="">Todos</option>
+      {% for nivel, nombre in bloom_nombres.items() %}<option value="{{ nivel }}">B{{ nivel }} · {{ nombre }}</option>{% endfor %}
+    </select></label>
+    <label>Dificultad <select name="dificultad"><option value="">Todas</option></select></label>
+    <label>Etiqueta <input type="text" name="tag" list="lista-tags" placeholder="p. ej. dep:punteros" autocomplete="off"></label>
+    <label>Prerrequisito <input type="text" name="prerrequisito" list="lista-prerrequisitos" placeholder="tema o id" autocomplete="off"></label>
+    <datalist id="lista-tags"></datalist>
+    <datalist id="lista-prerrequisitos"></datalist>
+    <button type="reset" class="boton boton-secundario">Limpiar</button>
+  </form>
+  <p class="catalogo-estado" aria-live="polite" data-estado>Cargando el catálogo…</p>
+  <div class="grilla" data-resultados></div>
+  <p class="centrado"><button type="button" class="boton" data-mas hidden>Mostrar más</button></p>
+  <noscript><p class="aviso">El filtrado del catálogo necesita JavaScript; el índice por temas de abajo funciona sin él.</p></noscript>
+</section>
+
+{% if guias %}
+<section class="seccion" id="guias">
+  <h2>Guías</h2>
+  <div class="tabla"><table>
+    <thead><tr><th>Guía</th><th>Ejercicios</th><th>Carga</th></tr></thead>
+    <tbody>
+    {% for g in guias %}
+      <tr><td><a href="{{ g.href }}">{{ g.nombre }}</a></td><td>{{ g.ejercicios }}</td><td>~{{ g.minutos }} min</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<section class="seccion" id="temas">
+  <h2>Índice por ejes temáticos</h2>
+  {% if agrupar_unidades %}
+    {% for u in unidades %}
+    <h3 id="unidad-{{ u.id }}">{{ u.titulo }}</h3>
+    <ul class="lista-temas">
+      {% for t in u.temas %}<li><a href="{{ t.href }}">{{ t.titulo }}</a> <span class="contador">{{ t.cantidad }} · ~{{ t.carga }} min</span></li>{% endfor %}
+    </ul>
+    {% endfor %}
+  {% else %}
+    <ul class="lista-temas">
+      {% for t in temas %}<li><a href="{{ t.href }}">{{ t.titulo }}</a> <span class="contador">{{ t.cantidad }} · ~{{ t.carga }} min</span></li>{% endfor %}
+    </ul>
+  {% endif %}
+</section>
+
+<section class="seccion" id="bloom">
+  <h2>Distribución taxonómica (Bloom)</h2>
+  {{ distribucion(estadisticas.bloom, bloom_nombres) }}
+</section>
+
+<section class="seccion" id="ripley">
+  <h2>Cómo practicar con ripley</h2>
+  <ol>
+    <li>Descargá el paquete <code>.ripkg</code> del ejercicio que quieras resolver.</li>
+    <li>Corré las pruebas en tu máquina: <code>ripley run &lt;ejercicio&gt;.ripkg</code></li>
+    <li>Seguí el ciclo rojo-verde-refactor hasta que pasen todas.</li>
+  </ol>
+  <p>El catálogo completo, para herramientas, está en <a href="{{ catalogo_url }}"><code>paquetes/catalogo.json</code></a>.</p>
+</section>
+{% endblock %}

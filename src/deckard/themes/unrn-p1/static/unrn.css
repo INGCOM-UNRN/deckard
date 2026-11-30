@@ -1,0 +1,19 @@
+/* Identidad UNRN sobre el layout de default: barra superior negra con filete rojo y pie institucional. */
+.cabecera { background: var(--unrn-negro, #182031); border-bottom: 4px solid var(--unrn-rojo, #eb2141); }
+.cabecera .marca, .cabecera .nav a { color: #ffffff; }
+.cabecera .nav a:hover { background: rgba(255, 255, 255, .1); }
+.cabecera .nav a[aria-current="page"] { background: var(--unrn-rojo, #eb2141); color: #ffffff; }
+.marca { letter-spacing: .01em; }
+h1 { font-weight: 800; }
+h2 { border-bottom-color: color-mix(in srgb, var(--unrn-rojo, #eb2141) 35%, var(--color-border)); }
+.pie { background: var(--unrn-negro, #182031); color: #d7dae2; border-top: 4px solid var(--unrn-rojo, #eb2141); }
+.pie a { color: #ffffff; }
+.pie-unrn { display: grid; gap: .25rem; padding: .5rem 0 .75rem 140px; position: relative; min-height: 60px; }
+.pie-unrn::before { content: ""; position: absolute; left: 0; top: .5rem; width: 122px; height: 56px;
+  background: url("img/logo-unrn.svg") no-repeat left center / contain; }
+.pie-unrn p { margin: 0; }
+.pie-unrn-titulo { font-weight: 700; color: #ffffff; }
+.pie-unrn-enlaces { list-style: none; display: flex; gap: 1rem; padding: 0; margin: .25rem 0 0; }
+@media (max-width: 40rem) {
+  .pie-unrn { padding-left: 0; padding-top: 4.5rem; }
+}

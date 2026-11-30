@@ -1,0 +1,11 @@
+# Theme base del sitio HTML de deckard (`deckard export html`). Todo theme hereda de este, archivo
+# por archivo: lo que un theme no tenga (una plantilla, un estático) se toma de acá.
+schema_version: 1
+nombre: default
+version: "1.0.0"
+# Pares `--propiedad: valor` que van en un <style>:root{…} antes de tokens.css (que los puede pisar).
+tokens_default: {}
+# Archivos estáticos extra (relativos a este directorio) y hojas CSS que se agregan al final del <head>.
+assets: []
+css_extra: []
+# footer_html: "<p>Pie propio</p>"

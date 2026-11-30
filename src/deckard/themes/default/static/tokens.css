@@ -1,0 +1,54 @@
+/* Tokens del theme default: CSS Custom Properties que usa theme.css. Un theme los pisa con su
+   propio tokens.css o con `tokens_default` en theme.yaml. */
+:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-size-base: 1rem;
+  --line-height: 1.6;
+
+  --color-bg: #ffffff;
+  --color-surface: #f6f7f9;
+  --color-surface-2: #eceef2;
+  --color-text: #1d2129;
+  --color-muted: #5b6270;
+  --color-border: #d9dce3;
+  --color-primary: #2456c7;
+  --color-primary-contrast: #ffffff;
+  --color-link: #1f4fb8;
+  --color-code-bg: #f3f4f7;
+
+  --color-note: #2f6fdb;
+  --color-tip: #138a5b;
+  --color-hint: #0f8a8a;
+  --color-warning: #b26a00;
+  --color-danger: #c0392b;
+  --color-important: #7b3fc4;
+  --color-seealso: #5b6270;
+
+  --bloom-1: #3b82f6;
+  --bloom-2: #06b6d4;
+  --bloom-3: #22c55e;
+  --bloom-4: #eab308;
+  --bloom-5: #f97316;
+
+  --radius: 8px;
+  --radius-chico: 4px;
+  --sombra: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .1);
+  --ancho-contenido: 72rem;
+  --ancho-texto: 52rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #14161a;
+    --color-surface: #1c1f25;
+    --color-surface-2: #252932;
+    --color-text: #e6e8ec;
+    --color-muted: #a2a9b6;
+    --color-border: #343a45;
+    --color-primary: #6d9bff;
+    --color-primary-contrast: #0b1020;
+    --color-link: #8fb2ff;
+    --color-code-bg: #1f232b;
+  }
+}

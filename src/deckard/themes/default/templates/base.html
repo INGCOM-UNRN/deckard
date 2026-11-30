@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="base-url" content="{{ base_url }}">
+<meta name="raiz" content="{{ raiz }}">
+<meta name="catalogo-url" content="{{ catalogo_url }}">
+<meta name="generator" content="deckard {{ sitio.version }}">
+<title>{% block titulo %}{% if titulo_pagina != sitio.titulo %}{{ titulo_pagina }} · {% endif %}{{ sitio.titulo }}{% endblock %}</title>
+{% if theme.tokens %}
+<style>:root { {% for clave, valor in theme.tokens.items() %}{{ clave | css }}: {{ valor | css }}; {% endfor %}}</style>
+{% endif %}
+<link rel="stylesheet" href="{{ static_url }}/tokens.css?v={{ sitio.hash_build }}">
+<link rel="stylesheet" href="{{ static_url }}/pygments.css?v={{ sitio.hash_build }}">
+<link rel="stylesheet" href="{{ static_url }}/theme.css?v={{ sitio.hash_build }}">
+{% if tiene_math %}
+<link rel="stylesheet" href="{{ static_url }}/vendor/katex/katex.min.css?v={{ sitio.hash_build }}">
+{% endif %}
+{% for hoja in theme.css_extra %}
+<link rel="stylesheet" href="{{ hoja if '://' in hoja else static_url ~ '/' ~ hoja ~ '?v=' ~ sitio.hash_build }}">
+{% endfor %}
+{% block head %}{% endblock %}
+</head>
+<body class="pagina-{{ nav.activo or 'otra' }}">
+<a class="saltar" href="#contenido">Saltar al contenido</a>
+<header class="cabecera">
+  <div class="cabecera-interior">
+    <a class="marca" href="{{ nav.enlaces[0].href }}">{{ sitio.titulo }}</a>
+    <nav class="nav" aria-label="Principal">
+      <ul>
+      {% for enlace in nav.enlaces %}
+        <li><a href="{{ enlace.href }}"{% if enlace.id == nav.activo %} aria-current="page"{% endif %}>{{ enlace.titulo }}</a></li>
+      {% endfor %}
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="contenido" class="contenido">
+{% block contenido %}{% endblock %}
+</main>
+<footer class="pie">
+  <div class="pie-interior">
+  {% if theme.footer_html %}
+    {{ theme.footer_html | safe }}
+  {% else %}
+    <p>{{ sitio.titulo }} · generado con deckard {{ sitio.version }}</p>
+  {% endif %}
+  </div>
+</footer>
+<script src="{{ static_url }}/app.js?v={{ sitio.hash_build }}" defer></script>
+{% if tiene_mermaid %}
+<script src="{{ static_url }}/vendor/mermaid.min.js?v={{ sitio.hash_build }}"></script>
+<script>
+  window.mermaid && mermaid.initialize({ startOnLoad: true, securityLevel: "strict", flowchart: { useMaxWidth: false },
+    theme: window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default" });
+</script>
+{% endif %}
+{% if tiene_math %}
+<script src="{{ static_url }}/vendor/katex/katex.min.js?v={{ sitio.hash_build }}" defer></script>
+<script src="{{ static_url }}/vendor/katex/auto-render.min.js?v={{ sitio.hash_build }}" defer></script>
+<script>
+  window.addEventListener("DOMContentLoaded", function () {
+    if (!window.renderMathInElement) return;
+    document.querySelectorAll(".math").forEach(function (el) {
+      renderMathInElement(el, { delimiters: [
+        { left: "\\[", right: "\\]", display: true }, { left: "\\(", right: "\\)", display: false }
+      ], throwOnError: false });
+    });
+  });
+</script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

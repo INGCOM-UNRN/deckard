@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block titulo %}Página no encontrada · {{ sitio.titulo }}{% endblock %}
+{% block contenido %}
+<section class="portada">
+  <h1>Página no encontrada</h1>
+  <p class="bajada">La página que buscás no existe o cambió de lugar.</p>
+  <p><a class="boton" href="{{ raiz }}">Ir al inicio</a> <a class="boton boton-secundario" href="{{ raiz }}index.html#catalogo">Buscar en el catálogo</a></p>
+</section>
+{% endblock %}

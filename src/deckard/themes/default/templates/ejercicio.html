@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badges %}
+{% set e = ejercicio %}
+{% block contenido %}
+<nav class="migas" aria-label="Migas de pan"><a href="{{ nav.enlaces[0].href }}">Inicio</a> › <a href="{{ e.tema_href }}">{{ e.tema_titulo }}</a> › <span>{{ e.titulo }}</span></nav>
+<article class="ejercicio">
+<header class="ejercicio-cabecera">
+  <h1>{{ e.titulo }}</h1>
+  <p class="badges">{{ badges(e) }}</p>
+  <p class="tenue"><code>{{ e.id }}</code>{% if e.subtema %} · {{ e.subtema }}{% endif %}{% if e.tipo %} · {{ e.tipo | replace('_', ' ') }}{% endif %}</p>
+  {% if e.tags %}<p class="etiquetas">{% for t in e.tags %}<span class="etiqueta">{{ t }}</span>{% endfor %}</p>{% endif %}
+</header>
+
+<section class="acciones" aria-label="Descargas">
+  {% if e.ripkg_href %}
+  <a class="boton" href="{{ e.ripkg_href }}" download>📦 Descargar {{ e.id }}.ripkg</a>
+  <span class="comando"><code>ripley run {{ e.id }}.ripkg</code>
+    <button type="button" class="boton boton-chico boton-secundario" data-copiar="ripley run {{ e.id }}.ripkg">Copiar</button></span>
+  {% endif %}
+  {% if e.md_href %}<a class="boton boton-secundario" href="{{ e.md_href }}">📄 Markdown</a>{% endif %}
+  <a class="boton boton-secundario" href="{{ e.json_href }}">{} JSON</a>
+</section>
+
+{% if e.apunte_links %}
+<aside class="admonition seealso"><p class="admonition-title">📖 Teoría en el apunte</p>
+  <ul>{% for a in e.apunte_links %}<li><a href="{{ a.url }}">{{ a.titulo }}</a></li>{% endfor %}</ul>
+</aside>
+{% endif %}
+
+<section class="seccion consigna">
+  <h2>Consigna</h2>
+  {{ e.enunciado_html | safe }}
+</section>
+
+{% if e.funciones %}
+<section class="seccion">
+  <h2>Especificación de funciones</h2>
+  <div class="tabla"><table>
+    <thead><tr><th>Función</th><th>Retorno</th><th>Parámetros</th><th>Descripción</th></tr></thead>
+    <tbody>
+    {% for f in e.funciones %}
+      <tr><td><code>{{ f.nombre }}</code></td><td><code>{{ f.retorno or 'void' }}</code></td><td><code>{{ f.parametros or 'void' }}</code></td><td>{{ f.descripcion or '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if e.cabecera_h_html %}
+<details class="dropdown cabecera-h"><summary>Prototipos (<code>{{ e.header_name }}</code>)</summary>
+  <div class="details-cuerpo">{{ e.cabecera_h_html | safe }}</div>
+</details>
+{% endif %}
+
+{% if e.pistas_html %}
+<section class="seccion pistas">
+  <h2>Pistas</h2>
+  {% for p in e.pistas_html %}
+  <details class="pista"><summary>Pista {{ loop.index }}</summary><div class="details-cuerpo">{{ p | safe }}</div></details>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if e.tests_casos or e.tests_funciones %}
+<section class="seccion">
+  <h2>Casos de prueba</h2>
+  {% if e.tests_casos %}
+  <div class="tabla"><table class="tabla-casos">
+    <thead><tr><th>Caso</th><th>Entrada (<code>.in</code>)</th><th>Salida esperada (<code>.out</code>)</th></tr></thead>
+    <tbody>
+    {% for c in e.tests_casos %}
+      <tr><td><strong>{{ c.nombre }}</strong></td><td><pre>{{ c.entrada }}</pre></td><td><pre>{{ c.salida }}</pre></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="tabla"><table>
+    <thead><tr><th>Prueba</th><th>Función</th><th>Verificación</th></tr></thead>
+    <tbody>
+    {% for t in e.tests_funciones %}
+      <tr><td><strong>{{ t.nombre }}</strong></td><td><code>{{ t.funcion }}</code></td>
+        <td><code>{{ t.codigo or (t.funcion ~ '(' ~ (t.args or '') ~ ')' ~ ((' == ' ~ t.retorno_esperado) if t.retorno_esperado else '')) }}</code></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if e.rubrica %}
+<section class="seccion">
+  <h2>Rúbrica</h2>
+  <div class="tabla"><table>
+    <thead><tr><th>Criterio</th><th>Peso</th></tr></thead>
+    <tbody>{% for r in e.rubrica %}<tr><td>{{ r.criterio }}</td><td><strong>{{ r.peso | round(1) }}%</strong></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if e.solucion_html %}
+<section class="seccion solucion solucion-{{ e.visibilidad_solucion }}">
+  <h2>Solución de cátedra</h2>
+  {% if e.visibilidad_solucion == 'publica' %}
+    {{ e.solucion_html | safe }}
+  {% else %}
+    {% if e.visibilidad_solucion == 'protegida' %}
+    <p class="aviso">Intentá resolverlo y correr las pruebas antes de mirar la solución.</p>
+    {% endif %}
+    <details class="solution"><summary>Ver la solución en C</summary><div class="details-cuerpo">{{ e.solucion_html | safe }}</div></details>
+  {% endif %}
+  {% if e.reglas_estilo %}
+  <p class="reglas">Normas de estilo que aplican:
+    {% for r in e.reglas_estilo %}{% if r.url %}<a href="{{ r.url }}"><code>{{ r.nombre }}</code></a>{% else %}<code>{{ r.nombre }}</code>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if e.siguiente_recomendado %}
+<section class="seccion">
+  <h2>Para seguir</h2>
+  <ul>{% for s in e.siguiente_recomendado %}<li>{% if s.href %}<a href="{{ s.href }}">{{ s.titulo }}</a>{% else %}<code>{{ s.id }}</code>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<p class="volver"><a href="{{ e.tema_href }}">← Todos los ejercicios de {{ e.tema_titulo }}</a></p>
+</article>
+{% endblock %}

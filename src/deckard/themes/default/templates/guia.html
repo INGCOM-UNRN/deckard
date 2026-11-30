@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tarjeta, distribucion %}
+{% block contenido %}
+<nav class="migas" aria-label="Migas de pan"><a href="{{ nav.enlaces[0].href }}">Inicio</a> › <a href="{{ nav.enlaces[2].href }}">Guías</a> › <span>{{ guia.nombre }}</span></nav>
+<h1>{{ guia.nombre }}</h1>
+<ul class="ficha">
+  <li><strong>Ejercicios:</strong> {{ ejercicios | length }}</li>
+  <li><strong>Carga estimada:</strong> ~{{ guia.minutos_totales }} min</li>
+</ul>
+{% if guia.descripcion_html %}<div class="guia-descripcion">{{ guia.descripcion_html | safe }}</div>{% endif %}
+<section class="seccion">
+  <h2>Distribución por nivel de Bloom</h2>
+  {{ distribucion(guia.distribucion_bloom, bloom_nombres) }}
+</section>
+<section class="seccion">
+  <h2>Ejercicios</h2>
+  <div class="grilla">
+  {% for e in ejercicios %}{{ tarjeta(e) }}{% endfor %}
+  </div>
+  {% if guia.faltantes %}
+  <aside class="admonition warning"><p class="admonition-title">Ejercicios no publicados</p>
+    <p>{% for f in guia.faltantes %}<code>{{ f }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  </aside>
+  {% endif %}
+</section>
+{% endblock %}

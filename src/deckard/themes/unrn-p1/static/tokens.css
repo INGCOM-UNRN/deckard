@@ -1,0 +1,53 @@
+/* Paleta y tipografía UNRN (Rojo #eb2141, Negro #182031, Gris #eeeeee). Pisa los tokens de default. */
+:root {
+  --font-sans: "Chivo", "Fabrikat", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-size-base: 1rem;
+  --line-height: 1.6;
+
+  --color-bg: #ffffff;
+  --color-surface: #f5f5f6;
+  --color-surface-2: var(--unrn-gris, #eeeeee);
+  --color-text: var(--unrn-negro, #182031);
+  --color-muted: #586174;
+  --color-border: #dcdde2;
+  --color-primary: #c8102e;
+  --color-primary-contrast: #ffffff;
+  --color-link: #b0102a;
+  --color-code-bg: #f4f4f6;
+
+  --color-note: #2f5fb3;
+  --color-tip: #138a5b;
+  --color-hint: #0f7f86;
+  --color-warning: #b26a00;
+  --color-danger: #c8102e;
+  --color-important: #6b3fb0;
+  --color-seealso: #586174;
+
+  --bloom-1: #3b82f6;
+  --bloom-2: #06b6d4;
+  --bloom-3: #22c55e;
+  --bloom-4: #eab308;
+  --bloom-5: #f97316;
+
+  --radius: 6px;
+  --radius-chico: 3px;
+  --sombra: 0 1px 2px rgba(24, 32, 49, .08), 0 1px 3px rgba(24, 32, 49, .12);
+  --ancho-contenido: 74rem;
+  --ancho-texto: 52rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #11151f;
+    --color-surface: #182031;
+    --color-surface-2: #222b40;
+    --color-text: #e9ebf0;
+    --color-muted: #a7aebd;
+    --color-border: #2e3850;
+    --color-primary: #ff4d68;
+    --color-primary-contrast: #11151f;
+    --color-link: #ff7d91;
+    --color-code-bg: #1a2133;
+  }
+}

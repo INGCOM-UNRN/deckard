@@ -1,0 +1,37 @@
+{% macro badges(e) -%}
+<span class="badge badge-bloom bloom-{{ e.bloom }}" title="Nivel de Bloom">B{{ e.bloom }} · {{ e.bloom_nombre }}</span>
+{%- if e.dificultad %} <span class="badge badge-dificultad">{{ e.dificultad | capitalize }}</span>{% endif %}
+ <span class="badge badge-minutos">⏱ {{ e.minutos_estimados }} min</span>
+{%- if e.verificado %} <span class="badge badge-verificado" title="Solución verificada con ripley">✓ verificado</span>{% endif %}
+{%- endmacro %}
+
+{% macro tarjeta(e, mostrar_tema=true) -%}
+<article class="tarjeta">
+  <h3 class="tarjeta-titulo"><a href="{{ e.href }}">{{ e.titulo }}</a></h3>
+  <p class="tarjeta-meta">
+    {% if mostrar_tema %}<span class="tarjeta-tema">{{ e.tema_titulo }}</span> · {% endif %}<code>{{ e.id }}</code>
+  </p>
+  <p class="badges">{{ badges(e) }}</p>
+  {% if e.ripkg_href or e.md_href %}
+  <p class="tarjeta-acciones">
+    {% if e.ripkg_href %}<a class="boton boton-chico" href="{{ e.ripkg_href }}" download>📦 .ripkg</a>{% endif %}
+    {% if e.md_href %}<a class="boton boton-chico boton-secundario" href="{{ e.md_href }}">📄 .md</a>{% endif %}
+  </p>
+  {% endif %}
+</article>
+{%- endmacro %}
+
+{% macro distribucion(dist, nombres) -%}
+{% set total = dist.values() | sum %}
+<dl class="distribucion">
+{% for nivel, cantidad in dist.items() %}
+  <div class="distribucion-fila">
+    <dt>B{{ nivel }} <span class="distribucion-nombre">{{ nombres[nivel] }}</span></dt>
+    <dd>
+      <span class="barra"><span class="barra-relleno bloom-{{ nivel }}" style="width: {{ (cantidad / total * 100) | round(1) if total else 0 }}%"></span></span>
+      <span class="distribucion-cantidad">{{ cantidad }}</span>
+    </dd>
+  </div>
+{% endfor %}
+</dl>
+{%- endmacro %}

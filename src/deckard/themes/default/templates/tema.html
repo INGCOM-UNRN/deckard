@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badges %}
+{% block contenido %}
+<nav class="migas" aria-label="Migas de pan"><a href="{{ nav.enlaces[0].href }}">Inicio</a> › <span>{{ tema.titulo }}</span></nav>
+<h1>{{ tema.titulo }}</h1>
+<ul class="ficha">
+  {% if tema.unidad %}<li><strong>Unidad:</strong> {{ tema.unidad }}</li>{% endif %}
+  <li><strong>Ejercicios:</strong> {{ ejercicios | length }} · ~{{ tema.carga }} min</li>
+  {% if tema.requiere %}
+  <li><strong>Prerrequisitos:</strong>
+    {% for r in tema.requiere %}{% if r.href %}<a href="{{ r.href }}">{{ r.titulo }}</a>{% else %}{{ r.titulo }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+  </li>
+  {% endif %}
+</ul>
+{% if tema.apunte %}
+<aside class="admonition seealso"><p class="admonition-title">📖 Teoría en el apunte</p>
+  <ul>{% for a in tema.apunte %}<li><a href="{{ a.url }}">{{ a.titulo }}</a></li>{% endfor %}</ul>
+</aside>
+{% endif %}
+<div class="tabla"><table class="tabla-ejercicios">
+  <thead><tr><th>Ejercicio</th><th>Nivel</th><th>Minutos</th></tr></thead>
+  <tbody>
+  {% for e in ejercicios %}
+    <tr>
+      <td><a href="{{ e.href }}">{{ e.titulo }}</a><br><code class="tenue">{{ e.id }}</code></td>
+      <td>{{ badges(e) }}</td>
+      <td>{{ e.minutos_estimados }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}
