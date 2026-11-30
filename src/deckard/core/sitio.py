@@ -485,25 +485,20 @@ def generar_portada(
     destino.write_text("\n".join(lineas), encoding="utf-8")
 
 
-def generar_grafo_tematico(ejercicios: List[EjercicioSitio], temario: Temario, destino: Path) -> None:
+@dataclass
+class DatosGrafo:
+    """El grafo de itinerario: fuente mermaid y las tablas de prerrequisitos, habilitaciones y rutas."""
+
+    mermaid_source: str
+    prerrequisitos: List[Dict[str, Any]]   # [{tema, titulo, unidad, requiere, ejercicios, carga}]
+    habilitaciones: List[Dict[str, Any]]   # [{tema, titulo, habilita}]
+    rutas: List[Dict[str, str]]            # [{titulo, descripcion, camino}] (Temario.rutas)
+
+
+def datos_grafo_tematico(ejercicios: List[EjercicioSitio], temario: Temario) -> DatosGrafo:
+    """Los datos del grafo temático, para `grafo_tematico.md` (MyST) y `grafo_tematico.html`."""
     por_tema = _por_tema(ejercicios)
-    lineas = [
-        "# 🗺️ Grafo de dependencias temáticas",
-        "",
-        f"Mapa de los prerrequisitos entre los {len(temario.requisitos)} ejes temáticos de la materia.",
-        "Los ejercicios declaran sus dependencias con las etiquetas `dep:<tema>`.",
-        "",
-        "::: {admonition} 🏷️ Etiquetas de dependencia",
-        ":class: note",
-        "- `dep:<tema>`: resolver el ejercicio requiere dominar antes el eje `<tema>` (p. ej. `dep:punteros`).",
-        "- `req:<id>`: dependencia estricta de un ejercicio previo puntual.",
-        ":::",
-        "",
-        "## 🧭 Diagrama",
-        "",
-        "```mermaid",
-        "flowchart TD",
-    ]
+    lineas = ["flowchart TD"]
 
     def nodo(tema: str) -> str:
         lista = por_tema.get(tema, [])
@@ -531,7 +526,43 @@ def generar_grafo_tematico(ejercicios: List[EjercicioSitio], temario: Temario, d
         for r in reqs:
             habilita[r].append(tema)
 
-    lineas += [
+    prerrequisitos: List[Dict[str, Any]] = []
+    for tema, reqs in sorted(temario.requisitos.items()):
+        unidad = temario.unidad_de(tema)
+        lista = por_tema.get(tema, [])
+        prerrequisitos.append({
+            "tema": tema,
+            "titulo": temario.titulo(tema),
+            "unidad": unidad.id.replace("unidad_", "U") if unidad else "Extra",
+            "requiere": list(reqs),
+            "ejercicios": len(lista),
+            "carga": sum(e.ejercicio.minutos_estimados for e in lista),
+        })
+    habilitaciones = [{"tema": tema, "titulo": temario.titulo(tema), "habilita": list(habilita.get(tema, []))}
+                      for tema in sorted(temario.requisitos)]
+    rutas = [{"titulo": str(r.get("titulo", "")), "descripcion": str(r.get("descripcion") or ""),
+              "camino": str(r.get("camino", ""))} for r in temario.rutas]
+    return DatosGrafo("\n".join(lineas), prerrequisitos, habilitaciones, rutas)
+
+
+def generar_grafo_tematico(ejercicios: List[EjercicioSitio], temario: Temario, destino: Path) -> None:
+    datos = datos_grafo_tematico(ejercicios, temario)
+    lineas = [
+        "# 🗺️ Grafo de dependencias temáticas",
+        "",
+        f"Mapa de los prerrequisitos entre los {len(temario.requisitos)} ejes temáticos de la materia.",
+        "Los ejercicios declaran sus dependencias con las etiquetas `dep:<tema>`.",
+        "",
+        "::: {admonition} 🏷️ Etiquetas de dependencia",
+        ":class: note",
+        "- `dep:<tema>`: resolver el ejercicio requiere dominar antes el eje `<tema>` (p. ej. `dep:punteros`).",
+        "- `req:<id>`: dependencia estricta de un ejercicio previo puntual.",
+        ":::",
+        "",
+        "## 🧭 Diagrama",
+        "",
+        "```mermaid",
+        datos.mermaid_source,
         "```",
         "",
         "## 📊 Prerrequisitos y habilitaciones",
@@ -539,22 +570,20 @@ def generar_grafo_tematico(ejercicios: List[EjercicioSitio], temario: Temario, d
         "| Eje temático | Unidad | Prerrequisitos (`dep:*`) | Habilita | Ejercicios | Carga total |",
         "| :--- | :---: | :--- | :--- | :---: | :---: |",
     ]
-    for tema, reqs in sorted(temario.requisitos.items()):
-        unidad = temario.unidad_de(tema)
-        u_str = unidad.id.replace("unidad_", "U") if unidad else "Extra"
-        reqs_str = ", ".join(f"`dep:{r}`" for r in reqs) or "_Raíz_"
-        hab_str = ", ".join(f"`{h}`" for h in habilita.get(tema, [])) or "_Terminal_"
-        lista = por_tema.get(tema, [])
-        carga = sum(e.ejercicio.minutos_estimados for e in lista)
-        lineas.append(f"| `{tema}`<br/>**{temario.titulo(tema)}** | {u_str} | {reqs_str} | {hab_str} | {len(lista)} | ~{carga} min |")
+    habilita = {h["tema"]: h["habilita"] for h in datos.habilitaciones}
+    for p in datos.prerrequisitos:
+        reqs_str = ", ".join(f"`dep:{r}`" for r in p["requiere"]) or "_Raíz_"
+        hab_str = ", ".join(f"`{h}`" for h in habilita.get(p["tema"], [])) or "_Terminal_"
+        lineas.append(f"| `{p['tema']}`<br/>**{p['titulo']}** | {p['unidad']} | {reqs_str} | {hab_str} | "
+                      f"{p['ejercicios']} | ~{p['carga']} min |")
 
-    if temario.rutas:
+    if datos.rutas:
         lineas += ["", "## 🚀 Rutas de especialización", ""]
-        for i, ruta in enumerate(temario.rutas, 1):
-            lineas += [f"### {i}. {ruta.get('titulo', '')}"]
-            if ruta.get("descripcion"):
-                lineas.append(str(ruta["descripcion"]))
-            lineas += ["```", str(ruta.get("camino", "")), "```", ""]
+        for i, ruta in enumerate(datos.rutas, 1):
+            lineas += [f"### {i}. {ruta['titulo']}"]
+            if ruta["descripcion"]:
+                lineas.append(ruta["descripcion"])
+            lineas += ["```", ruta["camino"], "```", ""]
     lineas.append("")
     destino.write_text("\n".join(lineas), encoding="utf-8")
 

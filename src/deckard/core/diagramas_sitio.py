@@ -1,4 +1,4 @@
-"""Diagramas de los enunciados en el sitio MyST (`deckard export myst`).
+"""Diagramas de los enunciados en el sitio MyST (`deckard export myst`) y en el HTML (`deckard export html`).
 
 Los enunciados se escriben como texto:
 
@@ -83,3 +83,197 @@ def mensaje_faltantes(pagina: str, faltantes: List[str], fuentes: Iterable[Path]
     return (f"{pagina}: {len(faltantes)} diagrama(s) ```estructura sin su SVG ({', '.join(faltantes)}) en "
             f"{dirs}. Generalos con `alucard diagramas-md` (hook de pre-commit `alucard-diagramas`) y "
             f"versionalos.")
+
+
+# ---------------------------------------------------------------------------
+# Sitio HTML (`deckard export html`): estructura, {dibu} y PlantUML como SVG pre-generados
+# ---------------------------------------------------------------------------
+#
+# En el sitio HTML no hay plugins de MyST que dibujen nada al construir: cada diagrama tiene que
+# estar ya dibujado y versionado junto al ejercicio, en `<ejercicio>/diagramas/`:
+#
+# - ```estructura / ```statics → `estructura-<hash>.svg` (`alucard diagramas-md` / `dibu sync-md`);
+# - la directiva ```{dibu} → `dibu-<hash>.svg` (`deckard exercise diagramas-dibu`);
+# - ```plantuml / ```puml / ```{plantuml} → `plantuml-<hash>.svg` (`deckard exercise diagramas-plantuml`).
+#
+# `<hash>` son los 12 primeros dígitos del SHA-1 del cuerpo del bloque (sin sus opciones `:clave:`)
+# sin espacios al principio ni al final. Los ```mermaid quedan intactos: los dibuja mermaid.js en
+# el navegador.
+
+_VALLA = r"(?P<valla>`{3,}|~{3,}|:{3,})"
+_FENCE_PLANTUML = re.compile(
+    rf"^{_VALLA}[ \t]*(?:plantuml|puml|\{{plantuml\}}|\{{uml\}})[^\n]*\n(?P<cuerpo>.*?)^(?P=valla)[ \t]*$", re.S | re.M)
+_FENCE_DIBU = re.compile(rf"^{_VALLA}[ \t]*\{{dibu\}}[^\n]*\n(?P<cuerpo>.*?)^(?P=valla)[ \t]*$", re.S | re.M)
+_FENCE_ESTRUCTURA_HTML = re.compile(
+    rf"^{_VALLA}[ \t]*(?:estructura|statics|\{{estructura\}})[ \t]*\n(?P<cuerpo>.*?)^(?P=valla)[ \t]*$", re.S | re.M)
+_OPCION_DIAGRAMA = re.compile(r"^:(?P<clave>[\w-]+):(?:[ \t]+(?P<valor>.*?))?[ \t]*$")
+
+
+def separar_opciones_diagrama(cuerpo: str) -> tuple[dict[str, str], str]:
+    """(`:caption:`, `:width:`… del principio del bloque, fuente del diagrama)."""
+    lineas = cuerpo.split("\n")
+    opciones: dict[str, str] = {}
+    i = 0
+    while i < len(lineas) and (m := _OPCION_DIAGRAMA.match(lineas[i])):
+        opciones[m.group("clave")] = m.group("valor") or ""
+        i += 1
+    return opciones, "\n".join(lineas[i:])
+
+
+def hash_diagrama(fuente: str) -> str:
+    return hashlib.sha1(fuente.strip().encode("utf-8")).hexdigest()[:12]
+
+
+def nombre_svg_tipo(tipo: str, fuente: str) -> str:
+    """`estructura-<hash>.svg`, `dibu-<hash>.svg` o `plantuml-<hash>.svg`."""
+    return f"{tipo}-{hash_diagrama(fuente)}.svg"
+
+
+@dataclass
+class BloqueDiagrama:
+    tipo: str        # estructura | dibu | plantuml
+    fuente: str      # cuerpo sin opciones
+    opciones: dict[str, str]
+    nombre: str      # <tipo>-<hash>.svg
+
+
+def bloques_diagrama(markdown: str) -> List[BloqueDiagrama]:
+    """Los bloques de diagramas que necesitan SVG pre-generado, en orden de aparición."""
+    encontrados: List[tuple[int, BloqueDiagrama]] = []
+    for tipo, patron in (("estructura", _FENCE_ESTRUCTURA_HTML), ("dibu", _FENCE_DIBU), ("plantuml", _FENCE_PLANTUML)):
+        for m in patron.finditer(markdown):
+            opciones, fuente = separar_opciones_diagrama(m.group("cuerpo"))
+            if tipo == "estructura":  # alucarD hashea el cuerpo entero (sin opciones MyST)
+                opciones, fuente = {}, m.group("cuerpo")
+            encontrados.append((m.start(), BloqueDiagrama(tipo, fuente, opciones, nombre_svg_tipo(tipo, fuente))))
+    return [b for _, b in sorted(encontrados, key=lambda x: x[0])]
+
+
+@dataclass
+class DiagramaFaltante:
+    tipo: str
+    nombre: str
+
+
+@dataclass
+class DiagramasPaginaHtml:
+    markdown: str
+    faltantes: List[DiagramaFaltante] = field(default_factory=list)
+    copiados: List[str] = field(default_factory=list)
+
+
+def _figura(url: str, opciones: dict[str, str], alt: str) -> str:
+    caption = opciones.get("caption") or opciones.get("alt") or ""
+    lineas = [f":::{{figure}} {url}", f":alt: {opciones.get('alt') or caption or alt}"]
+    if opciones.get("width"):
+        lineas.append(f":width: {opciones['width']}")
+    lineas.append("")
+    if caption:
+        lineas.append(caption)
+    lineas.append(":::")
+    return "\n".join(lineas)
+
+
+def publicar_diagramas_html(
+    markdown: str,
+    fuentes: Iterable[Path],
+    dir_assets_diagramas: Path,
+    prefijo_url: str,
+) -> DiagramasPaginaHtml:
+    """Cambia los bloques de estructura, `{dibu}` y PlantUML por figuras con su SVG pre-generado.
+
+    El SVG se busca en `<fuente>/diagramas/` y se copia a `dir_assets_diagramas` (uno solo por hash
+    para todo el sitio); la figura apunta a `<prefijo_url>/<nombre>.svg`. Un bloque sin su SVG queda
+    como estaba y se informa en `faltantes`. Los ```mermaid no se tocan.
+    """
+    fuentes = list(fuentes)
+    res = DiagramasPaginaHtml(markdown)
+    prefijo = prefijo_url.rstrip("/")
+
+    def reemplazar(tipo: str, alt: str):
+        def _sub(m: re.Match) -> str:
+            opciones: dict[str, str]
+            if tipo == "estructura":
+                opciones, fuente = {}, m.group("cuerpo")
+            else:
+                opciones, fuente = separar_opciones_diagrama(m.group("cuerpo"))
+            nombre = nombre_svg_tipo(tipo, fuente)
+            origen = next((d / DIR_SVGS / nombre for d in fuentes if (d / DIR_SVGS / nombre).is_file()), None)
+            if origen is None:
+                res.faltantes.append(DiagramaFaltante(tipo, nombre))
+                return m.group(0)
+            destino = dir_assets_diagramas / nombre
+            if not destino.is_file():
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(origen, destino)
+            res.copiados.append(nombre)
+            return _figura(f"{prefijo}/{nombre}" if prefijo else nombre, opciones, alt)
+        return _sub
+
+    texto = _FENCE_ESTRUCTURA_HTML.sub(reemplazar("estructura", "Diagrama de la estructura"), markdown)
+    texto = _FENCE_DIBU.sub(reemplazar("dibu", "Diagrama"), texto)
+    res.markdown = _FENCE_PLANTUML.sub(reemplazar("plantuml", "Diagrama PlantUML"), texto)
+    return res
+
+
+def mensaje_faltantes_html(pagina: str, faltantes: List[DiagramaFaltante], fuentes: Iterable[Path]) -> str:
+    dirs = ", ".join(os.fspath(d) for d in fuentes)
+    comandos = {
+        "estructura": "`alucard diagramas-md` (hook `alucard-diagramas`)",
+        "dibu": "`deckard exercise diagramas-dibu`",
+        "plantuml": "`deckard exercise diagramas-plantuml`",
+    }
+    tipos = sorted({f.tipo for f in faltantes})
+    return (f"{pagina}: {len(faltantes)} diagrama(s) sin su SVG pre-generado "
+            f"({', '.join(f.nombre for f in faltantes)}) en {dirs}/{DIR_SVGS}. Generalos con "
+            + " y ".join(comandos[t] for t in tipos) + " y versionalos.")
+
+
+class RenderDiagramaError(Exception):
+    """El programa que dibuja un diagrama no está instalado o falló."""
+
+    def __init__(self, mensaje: str, falta_programa: bool = False) -> None:
+        super().__init__(mensaje)
+        self.falta_programa = falta_programa
+
+
+def _fuente_plantuml(fuente: str) -> str:
+    texto = fuente.strip("\n")
+    if re.search(r"^\s*@start\w+", texto, re.M):
+        return texto + "\n"
+    return f"@startuml\n{texto}\n@enduml\n"
+
+
+def renderizar_plantuml_local(fuente: str, destino: Path) -> Path:
+    """Dibuja un bloque PlantUML con `plantuml -tsvg -pipe` (stdin → stdout) en `destino`."""
+    import subprocess
+
+    if shutil.which("plantuml") is None:
+        raise RenderDiagramaError("No está `plantuml` en el PATH.", falta_programa=True)
+    proc = subprocess.run(["plantuml", "-tsvg", "-pipe", "-charset", "UTF-8"], input=_fuente_plantuml(fuente).encode("utf-8"),
+                          capture_output=True, check=False, timeout=120)
+    if proc.returncode != 0 or not proc.stdout.lstrip().startswith(b"<"):
+        raise RenderDiagramaError(f"plantuml falló ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()[:500]}")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(proc.stdout)
+    return destino
+
+
+def renderizar_dibu_local(fuente: str, destino: Path) -> Path:
+    """Dibuja un bloque `{dibu}` (YAML/JSON de dibu) con `dibu render` en `destino`."""
+    import subprocess
+    import tempfile
+
+    if shutil.which("dibu") is None:
+        raise RenderDiagramaError("No está `dibu` en el PATH.", falta_programa=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        entrada = Path(tmp) / "bloque.yaml"
+        entrada.write_text(fuente.strip() + "\n", encoding="utf-8")
+        proc = subprocess.run(["dibu", "render", str(entrada), "-o", str(Path(tmp) / "out")],
+                              capture_output=True, check=False, timeout=120)
+        svgs = sorted((Path(tmp) / "out").glob("*.svg"))
+        if proc.returncode != 0 or not svgs:
+            raise RenderDiagramaError(f"dibu falló ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()[:500]}")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(svgs[0], destino)
+    return destino

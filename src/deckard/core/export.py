@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -22,6 +23,12 @@ from deckard.core.export_plantillas import (  # noqa: F401
     inicializar_plantillas,
     markdown_a_html,
 )
+
+@lru_cache(maxsize=32)
+def _plantilla_md(template_str: str) -> jinja2.Template:
+    """La plantilla Markdown compilada (compilarla es lo más caro: el sitio renderiza miles de páginas)."""
+    return entorno_jinja_md().from_string(template_str)
+
 
 def _publicable(ejercicio: Ejercicio) -> Ejercicio:
     """El ejercicio sin su solución si es `visibilidad_solucion: oculta`: no sale en ninguna exportación."""
@@ -48,8 +55,7 @@ def renderizar_ejercicio_md(
     template_str, base_path = buscar_plantilla(
         template_nombre_o_ruta, tipo="ejercicio", extension=".md", dir_banco=dir_banco
     )
-    env = entorno_jinja_md()
-    template = env.from_string(template_str)
+    template = _plantilla_md(template_str)
 
     tests_casos = cargar_tests_ejercicio(dir_ejercicio) if incluir_tests else []
 
@@ -82,8 +88,7 @@ def renderizar_guia_md(
     template_str, base_path = buscar_plantilla(
         template_nombre_o_ruta, tipo="guia", extension=".md", dir_banco=dir_banco
     )
-    env = entorno_jinja_md()
-    template = env.from_string(template_str)
+    template = _plantilla_md(template_str)
 
     items = []
     total_min = 0

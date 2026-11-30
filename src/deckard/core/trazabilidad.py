@@ -118,6 +118,18 @@ def url_enunciados(base: str, pagina: str) -> str:
     return f"{base.rstrip('/')}/{slug_myst(pagina)}"
 
 
+def url_enunciados_html(base: str, pagina: str) -> str:
+    """URL de una página del sitio HTML (`deckard export html`): la ruta del archivo con `.html`.
+
+    `consignas/<tema>/<id>.md` → `consignas/<tema>/<id>.html` (lo mismo para `tema-<tema>` y
+    `guias/<slug>`). Con `base` vacía devuelve la ruta relativa a la raíz del sitio.
+    """
+    ruta = pagina.lstrip("/")
+    if ruta.endswith(".md"):
+        ruta = ruta[: -len(".md")] + ".html"
+    return f"{base.rstrip('/')}/{ruta}" if base else ruta
+
+
 # ---------------------------------------------------------------------------
 # Bloques en el apunte
 # ---------------------------------------------------------------------------
