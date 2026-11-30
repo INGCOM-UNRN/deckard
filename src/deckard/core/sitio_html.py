@@ -1,0 +1,893 @@
+"""Sitio HTML del banco sin MyST (`deckard export html`): páginas con themes, `.md`, `.json` y `.ripkg`.
+
+Reemplaza a `deckard export myst` + `myst build --html`: genera un sitio estático autocontenido,
+listo para GitHub Pages (`.nojekyll`, `404.html`, `--base-url`), con un theme Jinja2
+(`deckard.core.themes`) y Markdown + directivas MyST convertidas en Python
+(`deckard.core.markdown_html`). La carga del banco, las guías, los paquetes y el temario se
+reutilizan de `deckard.core.sitio`, que sigue atendiendo a `export myst` y `export apunte`.
+
+Salida:
+
+    index.html, 404.html, .nojekyll, grafo_tematico.html
+    consignas/<tema>/<id>.html | .md | .json, consignas/<tema>/tema-<tema>.html
+    guias/<slug>.html
+    assets/diagramas/<tipo>-<hash>.svg, assets/ejercicios/<id>/<archivo>, assets/static/…
+    paquetes/<id>.ripkg, paquetes/catalogo.json
+
+El build es atómico: se arma en un directorio hermano de la salida y sólo reemplaza a la salida
+anterior si no hubo errores bloqueantes (o si se pidió `permitir_invalidos`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import urlsplit
+
+import yaml
+
+from deckard import __version__
+from deckard.core.diagramas_sitio import (
+    DiagramaFaltante,
+    mensaje_faltantes_html,
+    publicar_diagramas_html,
+)
+from deckard.core.export import renderizar_ejercicio_md
+from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
+from deckard.core.markdown_html import (
+    ResultadoMarkdownHtml,
+    hoja_pygments,
+    renderizar_inline_html,
+    renderizar_markdown_html,
+    resaltar,
+)
+from deckard.core.models import NivelBloom
+from deckard.core.sitio import (
+    ARCHIVO_CATALOGO,
+    BLOOM_NOMBRES,
+    DIR_CONSIGNAS,
+    DIR_GUIAS,
+    DIR_PAQUETES,
+    EjercicioSitio,
+    GuiaSitio,
+    SitioError,
+    Temario,
+    _bloque_teoria,
+    _enlaces_apunte,
+    _entrada_ejercicio,
+    _por_tema,
+    _rel,
+    _validar_salida,
+    cargar_banco_sitio,
+    cargar_guias_sitio,
+    cargar_temario,
+    datos_grafo_tematico,
+    empaquetar_publicables,
+    verificar_paquetes,
+)
+from deckard.core.themes import Theme, cargar_theme
+from deckard.core.trazabilidad import SitioApunte, archivos_del_toc, sitio_apunte, url_enunciados_html
+
+FORMATO_CATALOGO_HTML = 2
+FORMATO_FICHA = 1
+SCHEMA_JSON = 1
+TITULO_POR_OMISION = "Banco de ejercicios — Programación 1"
+
+DIR_ASSETS = "assets"
+DIR_DIAGRAMAS = f"{DIR_ASSETS}/diagramas"
+DIR_ASSETS_EJERCICIOS = f"{DIR_ASSETS}/ejercicios"
+DIR_STATIC = f"{DIR_ASSETS}/static"
+
+CAMPOS_FUERA_DEL_CATALOGO = ("funciones", "origen", "apunte", "tema_titulo")
+
+TIPOS_ADVERTENCIA = ("svg_faltante", "apunte_slug", "guia_vacia")
+
+
+# ---------------------------------------------------------------------------
+# Rutas y URL
+# ---------------------------------------------------------------------------
+
+def normalizar_base_url(base_url: Optional[str]) -> str:
+    """`/enunciados/` → `/enunciados`; `""` o `/` → `""` (raíz, enlaces relativos)."""
+    base = (base_url or "").strip()
+    return base.rstrip("/")
+
+
+def pagina_ejercicio_html(e: EjercicioSitio) -> str:
+    return f"{DIR_CONSIGNAS}/{e.ejercicio.tema}/{e.ejercicio.id}.html"
+
+
+def pagina_tema_html(tema: str) -> str:
+    return f"{DIR_CONSIGNAS}/{tema}/tema-{tema}.html"
+
+
+def pagina_guia_html(g: GuiaSitio) -> str:
+    return f"{DIR_GUIAS}/{g.slug}.html"
+
+
+def _sin_ext(ruta: str) -> str:
+    return ruta.rsplit(".", 1)[0]
+
+
+class Enlazador:
+    """Arma los `href` del sitio: absolutos bajo `base_url` o, si no hay, relativos a la página."""
+
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url
+
+    def url(self, destino: str, desde: str) -> str:
+        """`destino` y `desde` son rutas relativas a la raíz de la salida."""
+        destino, sep, ancla = destino.partition("#")
+        if self.base_url:
+            href = f"{self.base_url}/{destino}" if destino else f"{self.base_url}/"
+        elif destino:
+            href = _rel(destino, desde)
+        else:
+            href = _rel("index.html", desde)
+        return href + (f"#{ancla}" if sep else "")
+
+    def raiz(self, desde: str) -> str:
+        """Prefijo para llegar a la raíz desde una página (`../../` o `<base_url>/`)."""
+        if self.base_url:
+            return f"{self.base_url}/"
+        profundidad = len(Path(desde).parent.parts)
+        return "../" * profundidad
+
+
+def _es_externo(href: str) -> bool:
+    partes = urlsplit(href)
+    return bool(partes.scheme or partes.netloc) or href.startswith(("#", "/", "mailto:", "data:"))
+
+
+# ---------------------------------------------------------------------------
+# Resultado
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Advertencia:
+    tipo: str        # svg_faltante | apunte_slug | guia_vacia
+    origen: str
+    mensaje: str
+
+    def como_dict(self) -> Dict[str, str]:
+        return {"tipo": self.tipo, "origen": self.origen, "mensaje": self.mensaje}
+
+
+@dataclass
+class ResumenHtml:
+    salida: Path
+    ejercicios: int = 0
+    guias: List[GuiaSitio] = field(default_factory=list)
+    guias_vacias: List[GuiaSitio] = field(default_factory=list)
+    paquetes: int = 0
+    no_publicados: int = 0
+    invalidos: List[Tuple[Path, str]] = field(default_factory=list)
+    fallidos_pack: List[Tuple[str, str]] = field(default_factory=list)
+    paquetes_invalidos: List[Tuple[str, str]] = field(default_factory=list)
+    advertencias: List[Advertencia] = field(default_factory=list)
+    errores: List[Advertencia] = field(default_factory=list)  # svg_faltante / apunte_slug bloqueantes
+    publicado: bool = False                                   # la salida se reemplazó
+    error: Optional[str] = None
+
+    @property
+    def ok(self) -> bool:
+        return self.publicado and self.error is None
+
+    def como_json(self) -> Dict[str, Any]:
+        return {
+            "schema_version": SCHEMA_JSON,
+            "ok": self.ok,
+            "error": self.error,
+            "salida": os.fspath(self.salida),
+            "ejercicios": self.ejercicios,
+            "guias": len(self.guias),
+            "paquetes": self.paquetes,
+            "no_publicados": self.no_publicados,
+            "invalidos": [{"ruta": os.fspath(r), "error": e} for r, e in self.invalidos],
+            "fallidos_pack": [{"id": i, "error": e} for i, e in self.fallidos_pack],
+            "paquetes_invalidos": [{"id": i, "error": e} for i, e in self.paquetes_invalidos],
+            "advertencias": [a.como_dict() for a in self.errores + self.advertencias],
+        }
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de datos
+# ---------------------------------------------------------------------------
+
+_BLOOM_POR_NOMBRE = {n.name.lower(): int(n) for n in NivelBloom}
+_BLOOM_POR_NOMBRE.update({"crear": 5, "evaluar / crear": 5, "evaluar_crear": 5})
+
+
+def _clave_bloom(clave: Any) -> Optional[int]:
+    if isinstance(clave, int) and 1 <= clave <= 5:
+        return clave
+    texto = str(clave).strip().lower()
+    texto = texto[1:] if re.fullmatch(r"b[1-5]", texto) else texto
+    if texto.isdigit() and 1 <= int(texto) <= 5:
+        return int(texto)
+    return _BLOOM_POR_NOMBRE.get(texto)
+
+
+def distribucion_bloom(g: GuiaSitio) -> Dict[str, int]:
+    """Siempre `{"1": n, …, "5": n}`: la de la guía (por número o nombre de nivel) o la de sus ejercicios."""
+    dist = {str(i): 0 for i in range(1, 6)}
+    declarada = g.datos.get("distribucion_bloom")
+    usado = False
+    if isinstance(declarada, dict):
+        for clave, valor in declarada.items():
+            nivel = _clave_bloom(clave)
+            try:
+                cantidad = int(valor)
+            except (TypeError, ValueError):
+                continue
+            if nivel is not None:
+                dist[str(nivel)] += cantidad
+                usado = True
+    if not usado:
+        for e in g.ejercicios:
+            dist[str(int(e.ejercicio.bloom))] += 1
+    return dist
+
+
+def _cabecera_h(e: EjercicioSitio) -> Optional[str]:
+    ej = e.ejercicio
+    if ej.header_c and ej.header_c.strip():
+        return ej.header_c
+    if ej.funciones:
+        return ej.generar_cabecera_c()
+    return None
+
+
+def _solucion_visible(e: EjercicioSitio, incluir_soluciones: bool) -> bool:
+    ej = e.ejercicio
+    return bool(incluir_soluciones and ej.solucion_publicable and ej.solucion_c.strip())
+
+
+def _visibilidad(e: EjercicioSitio) -> str:
+    v = e.ejercicio.visibilidad_solucion
+    return str(getattr(v, "value", v) or "desplegable")
+
+
+def _valor(v: Any) -> Any:
+    return getattr(v, "value", v)
+
+
+def _leer_titulo_sitio(temas: Optional[Path]) -> str:
+    if temas is None or not temas.is_file():
+        return TITULO_POR_OMISION
+    try:
+        datos = yaml.safe_load(temas.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        return TITULO_POR_OMISION
+    titulo = datos.get("titulo") if isinstance(datos, dict) else None
+    return str(titulo) if titulo else TITULO_POR_OMISION
+
+
+def calcular_hash_build(theme: Theme, ejercicios: Iterable[EjercicioSitio], extras: Iterable[Path] = ()) -> str:
+    """SHA-1 corto y determinista de los assets del theme y de las fuentes publicadas (por ruta)."""
+    h = hashlib.sha1()
+    h.update(__version__.encode())
+    for rel, origen in sorted(theme.archivos_estaticos().items()):
+        h.update(rel.encode())
+        h.update(origen.read_bytes())
+    for e in sorted(ejercicios, key=lambda x: x.ejercicio.id):
+        for p in sorted(x for x in e.dir.rglob("*") if x.is_file()):
+            h.update(p.relative_to(e.dir).as_posix().encode())
+            h.update(p.read_bytes())
+    for p in sorted(extras):
+        if p.is_file():
+            h.update(p.read_bytes())
+    for nombre in ("tokens", "css_extra", "footer_html"):
+        h.update(json.dumps(theme.contexto()[nombre], sort_keys=True).encode())
+    return h.hexdigest()[:10]
+
+
+# ---------------------------------------------------------------------------
+# Validación de `--apunte`
+# ---------------------------------------------------------------------------
+
+def validar_slugs_apunte(temario: Temario, dir_apunte: Path) -> List[Tuple[str, str]]:
+    """(origen, mensaje) de cada página del apunte de temas.yaml que no está en el TOC de su myst.yml."""
+    toc = set(archivos_del_toc(dir_apunte / "myst.yml"))
+    problemas: List[Tuple[str, str]] = []
+    for tema, rutas in sorted(temario.apunte.items()):
+        for ruta in rutas:
+            pagina = ruta.partition("#")[0]
+            if pagina not in toc:
+                problemas.append((f"temas.yaml: tema {tema}", f"`{ruta}` no está en el TOC de {dir_apunte / 'myst.yml'}"))
+    for regla, info in sorted(temario.reglas.items()):
+        ruta_regla = info.get("apunte")
+        if ruta_regla and ruta_regla.partition("#")[0] not in toc:
+            problemas.append((f"temas.yaml: regla {regla}", f"`{ruta_regla}` no está en el TOC de {dir_apunte / 'myst.yml'}"))
+    return problemas
+
+
+# ---------------------------------------------------------------------------
+# `.md` publicable
+# ---------------------------------------------------------------------------
+
+_APERTURA = re.compile(r"^(?P<sangria>[ \t]*)(?P<valla>:{3,}|`{3,})[ \t]*\{(?P<nombre>dropdown|solution)\}[ \t]*(?P<args>[^\n]*)$")
+_OPCION_MD = re.compile(r"^[ \t]*:(?P<clave>[\w-]+):(?:[ \t]+(?P<valor>.*?))?[ \t]*$")
+
+
+def normalizar_desplegables_md(md: str) -> str:
+    """Las directivas `dropdown` / `solution` (también anidadas) como `<details>` de HTML estándar.
+
+    Así el `.md` publicado se lee bien en cualquier visor de Markdown (GitHub, editores); el resto
+    de las directivas (`admonition`, `tab-set`…) quedan como MyST.
+    """
+    lineas = md.split("\n")
+    salida: List[str] = []
+    i = 0
+    while i < len(lineas):
+        m = _APERTURA.match(lineas[i])
+        if not m:
+            salida.append(lineas[i])
+            i += 1
+            continue
+        valla, sangria = m.group("valla"), m.group("sangria")
+        cierre = re.compile(rf"^[ \t]*{re.escape(valla[0])}{{{len(valla)},}}[ \t]*$")
+        j = i + 1
+        while j < len(lineas) and not cierre.match(lineas[j]):
+            j += 1
+        cuerpo = lineas[i + 1:j]
+        opciones: Dict[str, str] = {}
+        while cuerpo and (mo := _OPCION_MD.match(cuerpo[0])):
+            opciones[mo.group("clave")] = mo.group("valor") or ""
+            cuerpo = cuerpo[1:]
+        nombre, args = m.group("nombre"), m.group("args").strip()
+        titulo = "Solución" if nombre == "solution" else (args or "Detalles")
+        abierto = " open" if "open" in opciones else ""
+        interior = normalizar_desplegables_md("\n".join(cuerpo).strip("\n"))
+        salida += [f"{sangria}<details{abierto}>", f"{sangria}<summary>{titulo}</summary>", "", interior, "",
+                   f"{sangria}</details>"]
+        i = j + 1
+    return "\n".join(salida)
+
+
+_IMAGEN_MD = re.compile(r"(!\[[^\]]*\]\()(?P<src>[^)\s]+)((?:\s+\"[^\"]*\")?\))")
+_ADMONITION_RIPKG = re.compile(r"^::: \{admonition\} 📦[^\n]*\n.*?^:::[ \t]*\n", re.S | re.M)
+
+
+# ---------------------------------------------------------------------------
+# Constructor
+# ---------------------------------------------------------------------------
+
+@dataclass
+class OpcionesHtml:
+    banco: Path
+    salida: Path
+    dir_guias: Optional[Path] = None
+    temas: Optional[Path] = None
+    dir_apunte: Optional[Path] = None
+    theme: str = "default"
+    base_url: str = ""
+    incluir_soluciones: bool = True
+    agrupar_unidades: bool = False
+    paquetes: bool = True
+    md: bool = True
+    permitir_invalidos: bool = False
+
+
+class _Constructor:
+    def __init__(self, op: OpcionesHtml, theme: Theme, temario: Temario, apunte: Optional[SitioApunte],
+                 tmp: Path, resumen: ResumenHtml) -> None:
+        self.op = op
+        self.theme = theme
+        self.temario = temario
+        self.apunte = apunte
+        self.tmp = tmp
+        self.resumen = resumen
+        self.enlaces = Enlazador(normalizar_base_url(op.base_url))
+        self.env = theme.entorno()
+        self.base_publica = temario.sitios.get("enunciados") or self.enlaces.base_url
+        self.ejercicios: List[EjercicioSitio] = []
+        self.guias: List[GuiaSitio] = []
+        self.paquetes: Dict[str, Path] = {}
+        self.por_dir: Dict[Path, EjercicioSitio] = {}
+        self.por_id: Dict[str, EjercicioSitio] = {}
+        self.sitio_ctx: Dict[str, Any] = {}
+
+    # ---- utilidades --------------------------------------------------------
+    def _faltan_svgs(self, pagina: str, faltantes: List[DiagramaFaltante], fuentes: List[Path]) -> None:
+        if not faltantes:
+            return
+        aviso = Advertencia("svg_faltante", pagina, mensaje_faltantes_html(pagina, faltantes, fuentes))
+        (self.resumen.advertencias if self.op.permitir_invalidos else self.resumen.errores).append(aviso)
+
+    def _copiar_asset_ejercicio(self, e: EjercicioSitio, origen: Path) -> str:
+        """Copia un archivo del ejercicio a `assets/ejercicios/<id>/` y devuelve su ruta en el sitio."""
+        try:
+            rel = origen.resolve().relative_to(e.dir.resolve()).as_posix()
+        except ValueError:
+            rel = origen.name
+        destino_rel = f"{DIR_ASSETS_EJERCICIOS}/{e.ejercicio.id}/{rel}"
+        destino = self.tmp / destino_rel
+        if not destino.is_file():
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origen, destino)
+        return destino_rel
+
+    def _resolvedores(self, e: Optional[EjercicioSitio], pagina: str) -> Tuple[Callable[[str], str], Callable[[str], str]]:
+        def enlace(href: str) -> str:
+            if not href or _es_externo(href):
+                return href
+            ruta, sep, ancla = href.partition("#")
+            sufijo = f"#{ancla}" if sep else ""
+            if e is not None:
+                objetivo = (e.dir / ruta).resolve()
+                destino = self.por_dir.get(objetivo if objetivo.is_dir() else objetivo.parent)
+                if destino is not None and (objetivo.is_dir() or objetivo.name == "enunciado.md"):
+                    return self.enlaces.url(pagina_ejercicio_html(destino), pagina) + sufijo
+                if objetivo.is_file() and objetivo.suffix != ".md":
+                    return self.enlaces.url(self._copiar_asset_ejercicio(e, objetivo), pagina) + sufijo
+            if ruta.endswith(".md"):
+                return _sin_ext(ruta) + ".html" + sufijo
+            return href
+
+        def imagen(src: str) -> str:
+            if not src or _es_externo(src) or f"{DIR_DIAGRAMAS}/" in src:
+                return src
+            if e is not None:
+                origen = (e.dir / src).resolve()
+                if origen.is_file():
+                    return self.enlaces.url(self._copiar_asset_ejercicio(e, origen), pagina)
+            return src
+
+        return enlace, imagen
+
+    def _markdown(self, md: str, e: Optional[EjercicioSitio], pagina: str, prefijo_ids: str,
+                  fuentes: Optional[List[Path]] = None) -> ResultadoMarkdownHtml:
+        """Diagramas pre-generados + Markdown/MyST → HTML para `pagina`."""
+        fuentes = fuentes if fuentes is not None else ([e.dir] if e else [])
+        diag = publicar_diagramas_html(md, fuentes, self.tmp / DIR_DIAGRAMAS,
+                                       self.enlaces.url(DIR_DIAGRAMAS, pagina))
+        self._faltan_svgs(pagina, diag.faltantes, fuentes)
+        enlace, imagen = self._resolvedores(e, pagina)
+        return renderizar_markdown_html(diag.markdown, enlace, imagen, prefijo_ids=prefijo_ids)
+
+    def _nav(self, activo: str, pagina: str) -> Dict[str, Any]:
+        return {
+            "activo": activo,
+            "enlaces": [
+                {"titulo": "Inicio", "href": self.enlaces.url("index.html", pagina), "id": "index"},
+                {"titulo": "Grafo temático", "href": self.enlaces.url("grafo_tematico.html", pagina), "id": "grafo"},
+                {"titulo": "Guías", "href": self.enlaces.url("index.html#guias", pagina), "id": "guia"},
+            ],
+        }
+
+    def _comun(self, pagina: str, activo: str, titulo: str, tiene_mermaid: bool = False,
+               tiene_math: bool = False) -> Dict[str, Any]:
+        raiz = self.enlaces.raiz(pagina)
+        return {
+            "base_url": self.enlaces.base_url,
+            "raiz": raiz,
+            "static_url": f"{raiz}{DIR_STATIC}",
+            "pagina": pagina,
+            "titulo_pagina": titulo,
+            "tiene_mermaid": tiene_mermaid,
+            "tiene_math": tiene_math,
+            "sitio": self.sitio_ctx,
+            "theme": self.theme.contexto(),
+            "nav": self._nav(activo, pagina),
+            "catalogo_url": f"{raiz}{DIR_PAQUETES}/{ARCHIVO_CATALOGO}",
+            "bloom_nombres": {str(k): v for k, v in BLOOM_NOMBRES.items()},
+        }
+
+    def _escribir(self, rel: str, plantilla: str, contexto: Dict[str, Any]) -> None:
+        destino = self.tmp / rel
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(self.env.get_template(plantilla).render(**contexto), encoding="utf-8")
+
+    def _resumen_ejercicio(self, e: EjercicioSitio, pagina: str) -> Dict[str, Any]:
+        ej = e.ejercicio
+        return {
+            "id": ej.id,
+            "titulo": ej.titulo,
+            "tema": ej.tema,
+            "tema_titulo": self.temario.titulo(ej.tema),
+            "bloom": int(ej.bloom),
+            "bloom_nombre": BLOOM_NOMBRES[int(ej.bloom)],
+            "dificultad": _valor(ej.dificultad),
+            "minutos_estimados": ej.minutos_estimados,
+            "verificado": ej.verificado,
+            "tags": list(ej.tags),
+            "href": self.enlaces.url(pagina_ejercicio_html(e), pagina),
+            "ripkg_href": self.enlaces.url(e.ripkg, pagina) if self.op.paquetes and ej.id in self.paquetes else None,
+            "md_href": self.enlaces.url(_sin_ext(pagina_ejercicio_html(e)) + ".md", pagina) if self.op.md else None,
+        }
+
+    def _ref_ejercicio(self, eid: str, pagina: str) -> Dict[str, Any]:
+        destino = self.por_id.get(eid)
+        if destino is None:
+            return {"id": eid, "titulo": eid, "href": None}
+        return {"id": eid, "titulo": destino.ejercicio.titulo, "href": self.enlaces.url(pagina_ejercicio_html(destino), pagina)}
+
+    # ---- páginas -----------------------------------------------------------
+    def pagina_ejercicio(self, e: EjercicioSitio) -> None:
+        ej = e.ejercicio
+        pagina = pagina_ejercicio_html(e)
+        enunciado = self._markdown(desplegar_contratos(ej.enunciado_md), e, pagina, "enunciado")
+        pistas = [self._markdown(p, e, pagina, f"pista{i}") for i, p in enumerate(ej.pistas, 1)]
+        visible = _solucion_visible(e, self.op.incluir_soluciones)
+        cabecera = _cabecera_h(e)
+        codigo_reglas = (ej.solucion_c or "") + "\n" + (cabecera or "")
+        reglas: List[Dict[str, Optional[str]]] = []
+        if visible:
+            for regla in self.temario.reglas_de(codigo_reglas):
+                ruta = self.temario.reglas[regla].get("apunte")
+                url = (self.apunte.url_de(ruta) if self.apunte else ruta) if ruta else None
+                reglas.append({"nombre": regla, "url": url})
+        tiene_mermaid = enunciado.tiene_mermaid or any(p.tiene_mermaid for p in pistas)
+        tiene_math = enunciado.tiene_math or any(p.tiene_math for p in pistas)
+
+        ficha = {
+            **self._resumen_ejercicio(e, pagina),
+            "subtema": ej.subtema,
+            "unidad": ej.unidad,
+            "tipo": _valor(ej.tipo),
+            "tipo_entrega": ej.tipo_entrega,
+            "visibilidad_solucion": _visibilidad(e),
+            "cabecera_h": cabecera,
+            "cabecera_h_html": resaltar(cabecera, "c") if cabecera else None,
+            "header_name": ej.header_name or f"{ej.id}.h",
+            "enunciado_html": enunciado.html,
+            "tests_casos": cargar_tests_ejercicio(e.dir),
+            "tests_funciones": [t.model_dump(exclude_none=True) for t in ej.tests_funciones],
+            "funciones": [f.model_dump(exclude_none=True) | {"firma": f.firma} for f in ej.funciones],
+            "rubrica": [r.model_dump() for r in (ej.rubrica or [])],
+            "pistas_html": [p.html for p in pistas],
+            "solucion_html": resaltar(ej.solucion_c, "c") if visible else None,
+            "apunte_links": [{"titulo": t, "url": u} for t, u in _enlaces_apunte(ej.tema, self.temario, self.apunte)],
+            "reglas_estilo": reglas,
+            "json_href": self.enlaces.url(_sin_ext(pagina) + ".json", pagina),
+            "tema_href": self.enlaces.url(pagina_tema_html(ej.tema), pagina),
+            "prerrequisitos": list(ej.prerrequisitos),
+            "siguiente_recomendado": [self._ref_ejercicio(i, pagina) for i in ej.siguiente_recomendado],
+        }
+        ctx = self._comun(pagina, "ejercicio", ej.titulo, tiene_mermaid, tiene_math)
+        ctx["ejercicio"] = ficha
+        self._escribir(pagina, "ejercicio.html", ctx)
+        if self.op.md:
+            self.md_ejercicio(e)
+        self.json_ejercicio(e, cabecera)
+
+    def md_ejercicio(self, e: EjercicioSitio) -> None:
+        ej = e.ejercicio
+        pagina_md = _sin_ext(pagina_ejercicio_html(e)) + ".md"
+        md, _ = renderizar_ejercicio_md(
+            ej, dir_ejercicio=e.dir, incluir_meta=True,
+            incluir_solucion=self.op.incluir_soluciones, incluir_pistas=True, incluir_tests=True,
+            dir_banco=self.op.banco, rel_ripkg_path=_rel(e.ripkg, pagina_md),
+        )
+        if not (self.op.paquetes and ej.id in self.paquetes):
+            md = _ADMONITION_RIPKG.sub("", md)
+        teoria = _bloque_teoria(ej.tema, self.temario, self.apunte, f"tema-{ej.tema}.html",
+                                self.temario.reglas_de((ej.solucion_c or "") + "\n" + (_cabecera_h(e) or "")))
+        md = md.rstrip("\n") + "\n" + "\n".join(teoria)
+        diag = publicar_diagramas_html(md, [e.dir], self.tmp / DIR_DIAGRAMAS, _rel(DIR_DIAGRAMAS, pagina_md))
+        md = diag.markdown
+
+        def imagen(m: re.Match) -> str:
+            src = m.group("src")
+            if _es_externo(src) or f"{DIR_DIAGRAMAS}/" in src:
+                return m.group(0)
+            origen = (e.dir / src).resolve()
+            if not origen.is_file():
+                return m.group(0)
+            return m.group(1) + _rel(self._copiar_asset_ejercicio(e, origen), pagina_md) + m.group(3)
+
+        md = _IMAGEN_MD.sub(imagen, md)
+        md = normalizar_desplegables_md(md)
+        destino = self.tmp / pagina_md
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(md.rstrip("\n") + "\n", encoding="utf-8")
+
+    def json_ejercicio(self, e: EjercicioSitio, cabecera: Optional[str]) -> None:
+        pagina = pagina_ejercicio_html(e)
+        entrada = _entrada_ejercicio(e, self.op.banco, self.temario, self.paquetes.get(e.ejercicio.id), self.apunte)
+        visible = bool(self.op.incluir_soluciones and e.ejercicio.solucion_publicable)
+        entrada.update({
+            "formato": FORMATO_FICHA,
+            "pagina": pagina,
+            "url": url_enunciados_html(self.base_publica, pagina) if self.base_publica else None,
+            "cabecera_h": cabecera,
+            "enunciado_md": e.ejercicio.enunciado_md,
+            "solucion_c": e.ejercicio.solucion_c if visible else None,
+            "html": pagina,
+            "md": _sin_ext(pagina) + ".md" if self.op.md else None,
+        })
+        entrada = {"formato": FORMATO_FICHA, **{k: v for k, v in entrada.items() if k != "formato"}}
+        destino = self.tmp / (_sin_ext(pagina) + ".json")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(json.dumps(entrada, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def pagina_tema(self, tema: str, lista: List[EjercicioSitio], con_pagina: set[str]) -> None:
+        pagina = pagina_tema_html(tema)
+        unidad = self.temario.unidad_de(tema)
+        ctx = self._comun(pagina, "tema", self.temario.titulo(tema))
+        ctx["tema"] = {
+            "id": tema,
+            "titulo": self.temario.titulo(tema),
+            "unidad": unidad.titulo if unidad else None,
+            "carga": sum(e.ejercicio.minutos_estimados for e in lista),
+            "requiere": [{"id": r, "titulo": self.temario.titulo(r),
+                          "href": self.enlaces.url(pagina_tema_html(r), pagina) if r in con_pagina else None}
+                         for r in self.temario.requisitos.get(tema, [])],
+            "apunte": [{"titulo": t, "url": u} for t, u in _enlaces_apunte(tema, self.temario, self.apunte)],
+        }
+        ctx["ejercicios"] = [self._resumen_ejercicio(e, pagina) for e in lista]
+        self._escribir(pagina, "tema.html", ctx)
+
+    def pagina_guia(self, g: GuiaSitio) -> None:
+        pagina = pagina_guia_html(g)
+        ctx = self._comun(pagina, "guia", g.nombre)
+        descripcion = g.datos.get("descripcion") or g.datos.get("objetivo")
+        ctx["guia"] = {
+            "id": g.slug,
+            "nombre": g.nombre,
+            "descripcion_html": self._markdown(str(descripcion), None, pagina, "guia").html if descripcion else None,
+            "minutos_totales": sum(e.ejercicio.minutos_estimados for e in g.ejercicios),
+            "distribucion_bloom": distribucion_bloom(g),
+            "faltantes": list(g.faltantes),
+        }
+        ctx["ejercicios"] = [self._resumen_ejercicio(e, pagina) for e in g.ejercicios]
+        self._escribir(pagina, "guia.html", ctx)
+
+    def portada(self, por_tema: Dict[str, List[EjercicioSitio]]) -> None:
+        pagina = "index.html"
+        ctx = self._comun(pagina, "index", self.sitio_ctx["titulo"])
+
+        def tema_ctx(t: str) -> Dict[str, Any]:
+            return {"id": t, "titulo": self.temario.titulo(t), "href": self.enlaces.url(pagina_tema_html(t), pagina),
+                    "cantidad": len(por_tema[t]), "carga": sum(e.ejercicio.minutos_estimados for e in por_tema[t])}
+
+        temas = [tema_ctx(t) for t in por_tema]
+        unidades: List[Dict[str, Any]] = []
+        asignados: set[str] = set()
+        for u in self.temario.unidades:
+            propios = [tema_ctx(t) for t in u.temas if t in por_tema]
+            asignados.update(u.temas)
+            if propios:
+                unidades.append({"id": u.id, "titulo": u.titulo, "temas": propios})
+        resto = [tema_ctx(t) for t in por_tema if t not in asignados]
+        if resto:
+            unidades.append({"id": "complementarias", "titulo": "Consignas complementarias", "temas": resto})
+        conteo = {str(b): 0 for b in BLOOM_NOMBRES}
+        for e in self.ejercicios:
+            conteo[str(int(e.ejercicio.bloom))] += 1
+        ctx.update({
+            "temas": temas,
+            "unidades": unidades,
+            "estadisticas": {
+                "ejercicios": len(self.ejercicios),
+                "guias": len(self.guias),
+                "minutos": sum(e.ejercicio.minutos_estimados for e in self.ejercicios),
+                "temas": len(por_tema),
+                "bloom": conteo,
+            },
+            "guias": [{"id": g.slug, "nombre": g.nombre, "href": self.enlaces.url(pagina_guia_html(g), pagina),
+                       "ejercicios": len(g.ejercicios),
+                       "minutos": sum(e.ejercicio.minutos_estimados for e in g.ejercicios)} for g in self.guias],
+            "agrupar_unidades": bool(self.op.agrupar_unidades and self.temario.unidades),
+            "con_paquetes": self.op.paquetes,
+        })
+        self._escribir(pagina, "index.html", ctx)
+
+    def grafo(self) -> None:
+        pagina = "grafo_tematico.html"
+        datos = datos_grafo_tematico(self.ejercicios, self.temario)
+        ctx = self._comun(pagina, "grafo", "Grafo temático", tiene_mermaid=bool(self.temario.requisitos))
+        con_pagina = set(_por_tema(self.ejercicios))
+        ctx.update({
+            "mermaid_source": datos.mermaid_source,
+            "prerrequisitos": [p | {"href": self.enlaces.url(pagina_tema_html(p["tema"]), pagina) if p["tema"] in con_pagina else None}
+                               for p in datos.prerrequisitos],
+            "habilitaciones": datos.habilitaciones,
+            "rutas": datos.rutas,
+        })
+        self._escribir(pagina, "grafo_tematico.html", ctx)
+
+    def pagina_404(self) -> None:
+        ctx = self._comun("404.html", "index", "Página no encontrada")
+        raiz = f"{self.enlaces.base_url}/"   # 404.html se sirve en cualquier ruta: siempre absoluto
+        ctx.update({"raiz": raiz, "static_url": f"{raiz}{DIR_STATIC}", "catalogo_url": f"{raiz}{DIR_PAQUETES}/{ARCHIVO_CATALOGO}"})
+        ctx["nav"] = {"activo": "", "enlaces": [{"titulo": "Inicio", "href": raiz, "id": "index"},
+                                                 {"titulo": "Grafo temático", "href": f"{raiz}grafo_tematico.html", "id": "grafo"},
+                                                 {"titulo": "Guías", "href": f"{raiz}index.html#guias", "id": "guia"}]}
+        self._escribir("404.html", "404.html", ctx)
+
+    def estaticos(self) -> None:
+        for rel, origen in self.theme.archivos_estaticos().items():
+            destino = self.tmp / DIR_STATIC / rel
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origen, destino)
+        pyg = self.tmp / DIR_STATIC / "pygments.css"
+        if not pyg.is_file():
+            pyg.write_text(hoja_pygments(), encoding="utf-8")
+        (self.tmp / ".nojekyll").write_text("", encoding="utf-8")
+
+    # ---- catálogo -----------------------------------------------------------
+    def catalogo(self) -> Dict[str, Any]:
+        por_tema = _por_tema(self.ejercicios)
+        base = self.base_publica
+        ejercicios = []
+        for e in self.ejercicios:
+            entrada = _entrada_ejercicio(e, self.op.banco, self.temario, self.paquetes.get(e.ejercicio.id), self.apunte)
+            pagina = pagina_ejercicio_html(e)
+            # Fuera del catálogo para que siga liviano (< 1.5 MB con más de mil ejercicios): `funciones` y
+            # `origen` están en cada <id>.json; `apunte` y `tema_titulo` salen de `temas[]` por el id del tema.
+            for clave in CAMPOS_FUERA_DEL_CATALOGO:
+                entrada.pop(clave, None)
+            entrada.update({
+                "pagina": pagina,
+                "url": url_enunciados_html(base, pagina) if base else None,
+                "md": _sin_ext(pagina) + ".md" if self.op.md else None,
+                "json": _sin_ext(pagina) + ".json",
+            })
+            ejercicios.append(entrada)
+        catalogo = {
+            "formato": FORMATO_CATALOGO_HTML,
+            "generado": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "totales": {
+                "ejercicios": len(self.ejercicios),
+                "guias": len(self.guias),
+                "minutos": sum(e.ejercicio.minutos_estimados for e in self.ejercicios),
+            },
+            "ejercicios": ejercicios,
+            "temas": [
+                {
+                    "id": tema,
+                    "titulo": self.temario.titulo(tema),
+                    "pagina": pagina_tema_html(tema),
+                    "url": url_enunciados_html(base, pagina_tema_html(tema)) if base else None,
+                    "unidad": (u.id if (u := self.temario.unidad_de(tema)) else None),
+                    "requiere": self.temario.requisitos.get(tema, []),
+                    "apunte": [{"ruta": ruta, "url": self.apunte.url_de(ruta) if self.apunte else None}
+                               for ruta in self.temario.apunte.get(tema, [])],
+                    "ejercicios": [e.ejercicio.id for e in lista],
+                }
+                for tema, lista in por_tema.items()
+            ],
+            "guias": [
+                {
+                    "id": g.slug,
+                    "nombre": g.nombre,
+                    "minutos_totales": sum(e.ejercicio.minutos_estimados for e in g.ejercicios),
+                    "distribucion_bloom": distribucion_bloom(g),
+                    "pagina": pagina_guia_html(g),
+                    "ejercicios": [e.ejercicio.id for e in g.ejercicios],
+                    "faltantes": list(g.faltantes),
+                }
+                for g in self.guias
+            ],
+        }
+        destino = self.tmp / DIR_PAQUETES / ARCHIVO_CATALOGO
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(json.dumps(catalogo, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        return catalogo
+
+
+# ---------------------------------------------------------------------------
+# Orquestación
+# ---------------------------------------------------------------------------
+
+def _publicar(tmp: Path, salida: Path) -> None:
+    """Cambia `salida` por `tmp` con un respaldo intermedio (y vuelta atrás si el renombre falla)."""
+    respaldo: Optional[Path] = None
+    if salida.exists():
+        respaldo = salida.with_name(f".{salida.name}.respaldo-{os.getpid()}")
+        if respaldo.exists():
+            shutil.rmtree(respaldo)
+        salida.rename(respaldo)
+    try:
+        tmp.rename(salida)
+    except OSError:
+        if respaldo is not None and not salida.exists():
+            respaldo.rename(salida)
+        raise
+    if respaldo is not None:
+        shutil.rmtree(respaldo, ignore_errors=True)
+
+
+def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
+    """Genera el sitio HTML completo. Las fallas de configuración (`theme.yaml`, `temas.yaml`)
+    se levantan como `SitioError` / `ThemeError`; los problemas de contenido se acumulan en el resumen
+    y, si son bloqueantes, la salida anterior queda intacta."""
+    resumen = ResumenHtml(salida=op.salida)
+    if not op.banco.is_dir():
+        raise SitioError(f"No existe el banco {op.banco}.")
+    _validar_salida(op.salida, [p for p in (op.banco, op.dir_guias, op.dir_apunte) if p is not None])
+    theme = cargar_theme(op.theme, op.banco)
+    temario = cargar_temario(op.temas)
+
+    if op.dir_apunte is not None:
+        for origen, mensaje in validar_slugs_apunte(temario, op.dir_apunte):
+            aviso = Advertencia("apunte_slug", origen, mensaje)
+            (resumen.advertencias if op.permitir_invalidos else resumen.errores).append(aviso)
+    apunte = sitio_apunte(temario.sitios["apunte"], op.dir_apunte) if temario.sitios.get("apunte") else None
+
+    datos_banco = cargar_banco_sitio(op.banco)
+    ejercicios = datos_banco.publicables
+    todas = cargar_guias_sitio(op.dir_guias, ejercicios) if op.dir_guias and op.dir_guias.is_dir() else []
+    guias = [g for g in todas if g.ejercicios]
+    resumen.ejercicios = len(ejercicios)
+    resumen.no_publicados = datos_banco.no_publicados
+    resumen.invalidos = datos_banco.invalidos
+    resumen.guias = guias
+    resumen.guias_vacias = [g for g in todas if not g.ejercicios]
+    for g in resumen.guias_vacias:
+        resumen.advertencias.append(Advertencia(
+            "guia_vacia", os.fspath(g.origen),
+            f"guía {g.slug} sin página: ninguno de sus ejercicios está publicado ({', '.join(g.faltantes)})."))
+
+    op.salida.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{op.salida.name}.tmp-", dir=op.salida.parent))
+    try:
+        c = _Constructor(op, theme, temario, apunte, tmp, resumen)
+        c.ejercicios, c.guias = ejercicios, guias
+        c.por_dir = {e.dir.resolve(): e for e in ejercicios}
+        c.por_id = {e.ejercicio.id: e for e in ejercicios}
+        c.sitio_ctx = {
+            "titulo": _leer_titulo_sitio(op.temas),
+            "version": __version__,
+            "hash_build": calcular_hash_build(theme, ejercicios, [p for p in (op.temas,) if p is not None]
+                                              + [g.origen for g in guias]),
+        }
+
+        if op.paquetes:
+            c.paquetes, resumen.fallidos_pack = empaquetar_publicables(ejercicios, tmp)
+            resumen.paquetes = len(c.paquetes)
+
+        c.estaticos()
+        for e in ejercicios:
+            c.pagina_ejercicio(e)
+        por_tema = _por_tema(ejercicios)
+        for tema, lista in por_tema.items():
+            c.pagina_tema(tema, lista, set(por_tema))
+        for g in guias:
+            c.pagina_guia(g)
+        c.portada(por_tema)
+        c.grafo()
+        c.pagina_404()
+        datos_catalogo = c.catalogo()
+        if op.paquetes:
+            fallidos = {eid for eid, _ in resumen.fallidos_pack}
+            resumen.paquetes_invalidos = [p for p in verificar_paquetes(datos_catalogo, tmp / DIR_PAQUETES)
+                                          if p[0] not in fallidos]
+
+        bloqueante = bool(resumen.errores or resumen.fallidos_pack or resumen.paquetes_invalidos
+                          or (resumen.invalidos and not op.permitir_invalidos))
+        if bloqueante:
+            return resumen
+        _publicar(tmp, op.salida)
+        resumen.publicado = True
+        return resumen
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+# Para la documentación de las plantillas: las variables que recibe cada una.
+VARIABLES_PLANTILLAS = {
+    "comunes": ["base_url", "raiz", "static_url", "pagina", "titulo_pagina", "tiene_mermaid", "tiene_math",
+                "sitio", "theme", "nav", "catalogo_url", "bloom_nombres"],
+    "index.html": ["temas", "unidades", "estadisticas", "guias", "agrupar_unidades", "con_paquetes"],
+    "tema.html": ["tema", "ejercicios"],
+    "guia.html": ["guia", "ejercicios"],
+    "ejercicio.html": ["ejercicio"],
+    "grafo_tematico.html": ["mermaid_source", "prerrequisitos", "habilitaciones", "rutas"],
+}
+
+__all__ = [
+    "Advertencia", "OpcionesHtml", "ResumenHtml", "construir_sitio_html", "distribucion_bloom",
+    "normalizar_base_url", "normalizar_desplegables_md", "renderizar_inline_html", "validar_slugs_apunte",
+]

@@ -115,6 +115,8 @@ deckard export guias/parcial1.yaml --type=pdf,md -o dist/
 * `deckard export <objetivo>`: Exporta ejercicios o guías a **PDF** (vía Typst oficial o WeasyPrint legacy), **Typst**, **Markdown** o **HTML** (`--type=pdf,md,html,typ` y `--json`).
 * `deckard export templates init`: Copia plantillas por defecto (Typst, HTML, Markdown y CSS) a `./templates/` o global (`--global`).
 * `deckard export templates list`: Lista plantillas descubiertas (locales, globales y built-in).
+* `deckard export html`: Genera el **sitio HTML estático del banco** sin MyST ni Node (reemplaza a `export myst` + `myst build --html`, que queda como alias deprecado oculto). Ver [Sitio HTML del banco](#-sitio-html-del-banco-deckard-export-html).
+* `deckard export apunte <apunte>`: Escribe en las páginas del apunte el bloque «Ejercicios para practicar» de sus temas.
 
 ### 5. Verificación, Fuzzing y Arnés (`deckard verify`)
 * `deckard verify [id]`: Verificación de reglas pedagógicas y compilación con `ripley check`. Admite comodines, `--all`, reporte de fallos (`--log-fallos`) y salida estructurada `--json`.
@@ -160,6 +162,46 @@ Las funciones con punteros, arreglos o structs se omiten y las demás se prueban
   > El proveedor se configura igual que en el resto del ecosistema (yutani.ia): `--proveedor`, la variable `P1_IA_PROVEEDOR` o `~/.config/p1/ia.toml` (con `[herramientas.deckard]` para lo propio de deckard). Sin nada configurado se usa OpenCode, con `opencode-sandboxed` si está instalado. Cada aspecto envía sólo lo que usa (`clarity` y `bloom` no llevan la solución ni las pistas; `starter` no ve la solución; el ID y la duración no viajan; la solución va sin comentarios ni líneas en blanco; las etiquetas MyST y los `---` del final se reponen al aplicar), `edge-cases` y `examples` devuelven sólo su sección, y en GIFT no viajan los comentarios ni las categorías. `deckard doctor` muestra qué proveedor quedó y si está disponible. Para Gemini o Claude hace falta el extra `ai` (`uv tool install "deckard[ecosistema,languagetool,ai] @ git+https://github.com/INGCOM-UNRN/deckard"`) y `GEMINI_API_KEY` o `ANTHROPIC_API_KEY`; con un servidor local u OpenCode, nada más.
 
 ---
+
+## 🌐 Sitio HTML del banco (`deckard export html`)
+
+```bash
+deckard export html \
+  --banco banco --guias guias --temas temas.yaml \
+  --apunte .apunte \
+  --theme unrn-p1 \
+  --base-url /enunciados \
+  --salida _build/html
+```
+
+Genera un sitio autocontenido para GitHub Pages (`actions/upload-pages-artifact` sobre la salida):
+
+| Ruta | Contenido |
+|:--|:--|
+| `index.html` | Portada, métricas y catálogo interactivo (filtros por texto, unidad, tema, Bloom, dificultad, etiqueta y prerrequisito sobre `catalogo.json`, de a 50 tarjetas). |
+| `consignas/<tema>/<id>.html` · `.md` · `.json` | La página del ejercicio, su Markdown publicable (desplegables como `<details>`) y su ficha JSON (`formato: 1`, con `cabecera_h`, `enunciado_md` y `solucion_c`). |
+| `consignas/<tema>/tema-<tema>.html`, `guias/<slug>.html`, `grafo_tematico.html` | Temas, guías y grafo de itinerario (mermaid). |
+| `paquetes/<id>.ripkg`, `paquetes/catalogo.json` | Paquetes para `ripley` (sin `solucion.c` ni pruebas ocultas) y el catálogo (`formato: 2`, compacto). |
+| `assets/diagramas/`, `assets/ejercicios/<id>/`, `assets/static/` | SVG de diagramas, imágenes de los enunciados y estáticos del theme. |
+| `404.html`, `.nojekyll` | Para GitHub Pages. |
+
+Opciones: `--theme` (por omisión `default`), `--base-url` (vacío: enlaces relativos; con `/enunciados` la vista local necesita servir la carpeta bajo esa ruta), `--sin-soluciones`, `--sin-md`, `--sin-paquetes` (el catálogo se genera igual), `--agrupar-unidades`, `--permitir-invalidos` y `--json` (`schema_version`, `ok`, `error`, `salida`, contadores, `invalidos`, `fallidos_pack`, `paquetes_invalidos`, `advertencias` con `tipo` `svg_faltante` / `apunte_slug` / `guia_vacia`).
+
+El build es atómico: se arma al lado de `--salida` y sólo la reemplaza si no hubo errores (ejercicios inválidos, paquetes que fallan, un diagrama sin su SVG o una página del apunte de `temas.yaml` que no está en el TOC de `--apunte`); con `--permitir-invalidos` esos errores quedan como advertencias. Sale con `0` si publicó, `1` si hubo errores o el `theme.yaml` está mal y `2` si una ruta (`--banco`, `--guias`/`--temas` explícitos, `--apunte`, `--theme`) no existe.
+
+**Directivas MyST soportadas** (en Python, con `markdown-it-py` y Pygments): `tab-set`/`tab-item`, `hint`, `tip`, `note`, `warning`, `danger`, `important`, `seealso`, `admonition`, `dropdown`, `solution`, `exercise`, `code-block` (vallas `:::{x}`, `::: {x}` y ```` ```{x} ````, opciones `:class:`, `:open:`, `:linenos:`, `:label:`, `:caption:`, anidadas), roles `` {doc}`ruta` `` y `` {ref}`etiqueta` ``, tablas GFM, `$…$`/`$$…$$` (KaTeX) y ```` ```mermaid ```` (mermaid.js). KaTeX y mermaid están vendoreados en el theme y sólo se cargan en las páginas que los usan.
+
+**Diagramas pre-generados.** El sitio no dibuja nada al construirse: cada diagrama tiene que estar versionado en `<ejercicio>/diagramas/` (si falta, el build falla):
+
+| Bloque | SVG | Se genera con |
+|:--|:--|:--|
+| ```` ```estructura ```` / ```` ```statics ```` | `estructura-<hash>.svg` | `alucard diagramas-md` (hook `alucard-diagramas`) o `dibu sync-md` |
+| ```` ```{dibu} ```` | `dibu-<hash>.svg` | `deckard exercise diagramas-dibu [id] [--banco] [--forzar]` |
+| ```` ```plantuml ```` / ```` ```puml ```` / ```` ```{plantuml} ```` | `plantuml-<hash>.svg` | `deckard exercise diagramas-plantuml [id] [--banco] [--forzar]` |
+
+`<hash>` son los 12 primeros dígitos del SHA-1 del cuerpo del bloque sin sus opciones (`:caption:`, `:width:`), que pasan a la figura. Al cambiar un diagrama hay que regenerar su SVG y commitearlo.
+
+**Themes.** Un theme es `themes/<nombre>/` con `theme.yaml` (`schema_version: 1`, `nombre`, `version`, y opcionales `tokens_default`, `assets`, `css_extra`, `footer_html`), `templates/` (`base.html`, `index.html`, `tema.html`, `guia.html`, `ejercicio.html`, `grafo_tematico.html`, `404.html`) y `static/` (`tokens.css`, `theme.css`, `pygments.css`, `app.js`, `vendor/`). Hereda de `default` archivo por archivo, así que alcanza con redefinir lo que cambia (`unrn-p1` sólo trae `tokens.css`, `unrn.css`, el logo y el pie). `--theme` se busca como ruta, en `./themes/`, en `<banco>/../themes/`, en `~/.config/deckard/themes/` y entre los incluidos. `themes/` sólo lo usa `export html`; `templates/` sigue siendo de `deckard export <objetivo>`.
 
 ## 🏫 Prácticas desde la guía
 
@@ -299,7 +341,7 @@ Ayuda de cada comando: `deckard <comando> -h`.
 
 ### Salida JSON
 
-Con `--json`, estos comandos emiten el resultado como JSON por la salida estándar, para usarlo desde scripts, ripley o dredd: `deckard doctor`. El de `doctor --json` lleva `schema_version` y `ok`.
+Con `--json`, estos comandos emiten el resultado como JSON por la salida estándar, para usarlo desde scripts, ripley o dredd: `deckard doctor` y `deckard export html`. Los dos llevan `schema_version` y `ok`.
 
 ### Códigos de salida
 
