@@ -38,6 +38,9 @@ dependencies = [
     "weasyprint>=60.0",
     # Núcleo común del ecosistema (N-ECO-14): TyperConErrores y textos en español.
     "yutani @ git+https://github.com/INGCOM-UNRN/yutani@6e42d7ab8b89a1084381f8aea0999a498a844f6c",
+    "markdown-it-py>=3.0.0",
+    "mdit-py-plugins>=0.4.0",
+    "pygments>=2.17.0",
 ]
 
 [project.optional-dependencies]
