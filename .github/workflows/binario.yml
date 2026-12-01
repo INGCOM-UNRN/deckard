@@ -1,0 +1,64 @@
+# Binario autocontenido de deckard (PyInstaller) para Linux, macOS y Windows: lo usa el plugin de
+# Gradle deckard-java en máquinas sin Python (docs/deckard-java.md, §8). Con un tag vX.Y.Z se adjunta
+# a la release; a mano (workflow_dispatch) queda como artefacto.
+name: Binario
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  construir:
+    name: Binario (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            nombre: deckard-linux-x86_64
+          - os: macos-14
+            nombre: deckard-macos-arm64
+          - os: windows-2022
+            nombre: deckard-windows-x86_64.exe
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Construir
+        run: |
+          uv sync
+          uv run --with pyinstaller python packaging/construir_binario.py
+
+      - name: Probar el binario
+        shell: bash
+        run: |
+          BIN=dist/deckard
+          [ -f dist/deckard.exe ] && BIN=dist/deckard.exe
+          "$BIN" --version
+          "$BIN" practica --help
+
+      - name: Renombrar
+        shell: bash
+        run: |
+          if [ -f dist/deckard.exe ]; then mv dist/deckard.exe "dist/${{ matrix.nombre }}"; else mv dist/deckard "dist/${{ matrix.nombre }}"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nombre }}
+          path: dist/${{ matrix.nombre }}
+
+      - name: Adjuntar a la release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ matrix.nombre }}
