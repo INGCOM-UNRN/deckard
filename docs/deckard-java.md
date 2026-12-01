@@ -39,7 +39,7 @@ starter repo y la verificación con JUnit. Lo que falta es el nivel de **la prá
 | # | Decisión | Por qué |
 | :- | :- | :- |
 | D1 | **`deckard` es la única fuente de verdad** del formato; el plugin no reimplementa nada: llama a `deckard … --json`. | Ya existe `armar_proyecto`, el análisis de contratos y el empaquetado; duplicarlos en Kotlin los desincroniza. |
-| D2 | **Proyecto separado** `INGCOM-UNRN/deckard-java` para el plugin (Kotlin, Gradle ≥ 8.10, JDK 21). | Ciclo de vida, lenguaje y publicación distintos a los de `deckard` (Python). |
+| D2 | **Proyecto separado** [`INGCOM-UNRN-PII/deckard-java`](https://github.com/INGCOM-UNRN-PII/deckard-java) para el plugin (Kotlin, Gradle ≥ 8.10, JDK 21). | Ciclo de vida, lenguaje y publicación distintos a los de `deckard` (Python). |
 | D3 | La práctica es un **build multiproyecto**: un subproyecto por ejercicio. | Cada ejercicio compila y prueba aislado, y las dependencias entre ejercicios (`amplia`) son dependencias de proyecto explícitas. |
 | D4 | Lo generado se registra en **`.deckard/practica.toml`** con hashes. | La sincronización tiene que distinguir lo que vino del banco de lo que editó la cátedra (o el alumno) y no pisarlo. |
 | D5 | Las soluciones **nunca** entran en el proyecto del alumno; la variante docente (`--con-soluciones`) es otro proyecto. | Misma regla que el `.ripkg`: el material público no lleva `solucion/`. |

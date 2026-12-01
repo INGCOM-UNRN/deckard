@@ -272,7 +272,7 @@ Cada ejercicio lleva su starter, sus tests públicos, el README (consigna, relac
 esqueletos de los tipos del contrato que falten y un `ArquitecturaTest` (ArchUnit) generado desde
 `contrato.reglas`. Las `relaciones` `amplia`/`reutiliza` son dependencias entre subproyectos (o, con
 `--copiar-base`, copias); `--plantilla` copia una plantilla de repositorio y `--con-soluciones` arma la variante
-docente. `.deckard/practica.toml` registra qué salió de dónde, con hashes. El plugin de Gradle `deckard-java`
+docente. `.deckard/practica.toml` registra qué salió de dónde, con hashes. El plugin de Gradle [`deckard-java`](https://github.com/INGCOM-UNRN-PII/deckard-java)
 expone todo como tareas (`deckardAgregar`, `deckardSincronizar`…), y para máquinas sin Python deckard se
 distribuye como binario (`packaging/construir_binario.py`, workflow `binario.yml`). Ver
 [docs/deckard-java.md](docs/deckard-java.md).
