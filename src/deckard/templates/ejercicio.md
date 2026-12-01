@@ -54,6 +54,9 @@ Compatibilidad de Motor:
 {%- set bloom_val = ejercicio.bloom.value if ejercicio.bloom.value is defined else ejercicio.bloom -%}
 {%- set bloom_nombres = {1: 'Recordar', 2: 'Comprender', 3: 'Aplicar', 4: 'Analizar', 5: 'Evaluar / Crear'} -%}
 {%- set bloom_nom = ejercicio.bloom.name.capitalize() if ejercicio.bloom.name is defined else bloom_nombres.get(bloom_val, 'Desconocido') -%}
+{%- set lenguaje = ejercicio.lenguaje or 'c' -%}
+{%- set es_java = lenguaje == 'java' -%}
+{%- set lenguaje_nombre = 'Java' if es_java else 'C' -%}
 {%- set tags_dep = [] -%}
 {%- set tags_otros = [] -%}
 {%- if ejercicio.tags -%}
@@ -94,10 +97,17 @@ Para compilar, resolver y autoevaluar tu entrega con pruebas unitarias en tu má
 
 - [📥 **Descargar paquete `{{ ejercicio.id }}.ripkg`**]({{ rel_ripkg_path or ('../../paquetes/' ~ ejercicio.id ~ '.ripkg') }})
 
+{% if es_java %}
+El paquete trae el proyecto (`src/main/java`, `src/test/java` y su `build.gradle`). Para correr las pruebas:
+```bash
+{{ 'mvn test' if ejercicio.toolchain == 'maven' else 'gradle test' }}
+```
+{% else %}
 Ejecución con el asistente de cátedra:
 ```bash
 ripley run {{ ejercicio.id }}.ripkg
 ```
+{% endif %}
 :::
 
 {% if ejercicio.referencias_teoria %}
@@ -185,6 +195,20 @@ flowchart LR
 ::::
 {% endif %}
 
+{% if ejercicio.contrato and ejercicio.contrato.tipos %}
+## 📐 Contrato
+
+| Tipo | Declaración | Métodos |
+| :--- | :--- | :--- |
+{% for tp in ejercicio.contrato.tipos -%}
+| `{{ tp.nombre_completo }}` | `{{ tp.declaracion }}` | {% for m in tp.metodos %}`{{ m.firma }}`{% if not loop.last %}<br/>{% endif %}{% endfor %} |
+{% endfor %}
+{% if ejercicio.contrato.reglas %}
+
+**Reglas de arquitectura:** {% for r in ejercicio.contrato.reglas %}`{{ r }}`{% if not loop.last %}, {% endif %}{% endfor %}
+{% endif %}
+{% endif %}
+
 {% if ejercicio.rubrica %}
 ## 🎯 Rúbrica de Evaluación
 
@@ -214,13 +238,22 @@ flowchart LR
 {% endif %}
 
 {% set visibilidad = ejercicio.visibilidad_solucion or 'desplegable' %}
-{% if (incluir_solucion is not defined or incluir_solucion) and ejercicio.solucion_c and visibilidad != 'oculta' %}
+{% if (incluir_solucion is not defined or incluir_solucion) and (ejercicio.solucion_c or ejercicio.archivos_solucion) and visibilidad != 'oculta' %}
 ## ✓ Solución Modelo de Cátedra
 
-::::{dropdown} 🔍 Revelar solución canónica en C
+::::{dropdown} 🔍 Revelar solución canónica en {{ lenguaje_nombre }}
 
-```c
+{% if ejercicio.solucion_c %}
+```{{ lenguaje }}
 {{ ejercicio.solucion_c }}
 ```
+{% endif %}
+{% for ruta, codigo in (ejercicio.archivos_solucion or {}).items() | sort %}
+**`{{ ruta }}`**
+
+```{{ 'java' if ruta.endswith('.java') else 'text' }}
+{{ codigo }}
+```
+{% endfor %}
 ::::
 {% endif %}

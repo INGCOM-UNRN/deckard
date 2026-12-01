@@ -51,6 +51,8 @@ class Theme:
     assets: List[str] = field(default_factory=list)
     css_extra: List[str] = field(default_factory=list)
     footer_html: Optional[str] = None
+    titulo_sitio: Optional[str] = None
+    descripcion_sitio: Optional[str] = None
 
     def plantilla(self, nombre: str) -> Path:
         """La plantilla `templates/<nombre>` del theme o, si no la tiene, la de `default`."""
@@ -151,9 +153,10 @@ def leer_theme_yaml(dir_theme: Path) -> Dict[str, Any]:
     tokens = datos.get("tokens_default") or {}
     if not isinstance(tokens, dict) or not all(isinstance(k, str) and k.startswith("--") for k in tokens):
         raise ThemeInvalido(f"{archivo}: `tokens_default` tiene que ser un mapa de `--propiedad: valor`.")
+    for clave in ("footer_html", "titulo_sitio", "descripcion_sitio"):
+        if datos.get(clave) is not None and not isinstance(datos.get(clave), str):
+            raise ThemeInvalido(f"{archivo}: `{clave}` tiene que ser texto.")
     footer = datos.get("footer_html")
-    if footer is not None and not isinstance(footer, str):
-        raise ThemeInvalido(f"{archivo}: `footer_html` tiene que ser texto.")
     return {
         "nombre": str(datos["nombre"]),
         "version": str(datos["version"]),
@@ -161,6 +164,8 @@ def leer_theme_yaml(dir_theme: Path) -> Dict[str, Any]:
         "assets": _lista_str(datos, "assets", archivo),
         "css_extra": _lista_str(datos, "css_extra", archivo),
         "footer_html": footer,
+        "titulo_sitio": datos.get("titulo_sitio"),
+        "descripcion_sitio": datos.get("descripcion_sitio"),
     }
 
 

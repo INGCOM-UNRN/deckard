@@ -3,8 +3,7 @@
 {% block contenido %}
 <section class="portada">
   <h1>{{ sitio.titulo }}</h1>
-  <p class="bajada">Ejercicios prácticos de C con sus casos de prueba, pistas progresivas y paquetes
-  <code>.ripkg</code> para verificarlos en tu máquina con <code>ripley</code>.</p>
+  <p class="bajada">{{ sitio.descripcion_html | safe }}</p>
   <ul class="metricas">
     <li><strong>{{ estadisticas.ejercicios }}</strong> ejercicios</li>
     <li><strong>{{ estadisticas.temas }}</strong> ejes temáticos</li>
@@ -25,6 +24,9 @@
     <label>Dificultad <select name="dificultad"><option value="">Todas</option></select></label>
     <label>Etiqueta <input type="text" name="tag" list="lista-tags" placeholder="p. ej. dep:punteros" autocomplete="off"></label>
     <label>Prerrequisito <input type="text" name="prerrequisito" list="lista-prerrequisitos" placeholder="tema o id" autocomplete="off"></label>
+    {% for f in sitio.facetas %}
+    <label>{{ f.titulo }} <select name="faceta-{{ f.campo }}" data-faceta="{{ f.campo }}"><option value="">Todas</option></select></label>
+    {% endfor %}
     <datalist id="lista-tags"></datalist>
     <datalist id="lista-prerrequisitos"></datalist>
     <button type="reset" class="boton boton-secundario">Limpiar</button>
@@ -70,6 +72,7 @@
   {{ distribucion(estadisticas.bloom, bloom_nombres) }}
 </section>
 
+{% if sitio.lenguaje == 'c' %}
 <section class="seccion" id="ripley">
   <h2>Cómo practicar con ripley</h2>
   <ol>
@@ -79,4 +82,15 @@
   </ol>
   <p>El catálogo completo, para herramientas, está en <a href="{{ catalogo_url }}"><code>paquetes/catalogo.json</code></a>.</p>
 </section>
+{% else %}
+<section class="seccion" id="practicar">
+  <h2>Cómo practicar</h2>
+  <ol>
+    <li>Descargá el código inicial de la práctica (el paquete <code>.ripkg</code> trae el proyecto con <code>src/main/java</code>, <code>src/test/java</code> y su <code>build.gradle</code>).</li>
+    <li>Corré las pruebas en tu máquina: <code>gradle test</code></li>
+    <li>Seguí el ciclo rojo-verde-refactor hasta que pasen todas.</li>
+  </ol>
+  <p>El catálogo completo, para herramientas, está en <a href="{{ catalogo_url }}"><code>paquetes/catalogo.json</code></a>.</p>
+</section>
+{% endif %}
 {% endblock %}

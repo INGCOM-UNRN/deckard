@@ -2,7 +2,8 @@
 # Hereda de `default` todo lo que no redefine: plantillas, app.js, pygments.css y vendor/.
 schema_version: 1
 nombre: unrn-p1
-version: "1.0.0"
+version: "1.1.0"
+titulo_sitio: "Banco de ejercicios — Programación 1"
 tokens_default:
   --unrn-rojo: "#eb2141"
   --unrn-negro: "#182031"

@@ -50,6 +50,7 @@ from deckard.core.markdown_html import (
     resaltar,
 )
 from deckard.core.models import NivelBloom
+from deckard.core.relaciones import ayudas_locales, cadena_base, grafo_relaciones, normalizar_ruta
 from deckard.core.sitio import (
     ARCHIVO_CATALOGO,
     BLOOM_NOMBRES,
@@ -79,7 +80,20 @@ from deckard.core.trazabilidad import SitioApunte, archivos_del_toc, sitio_apunt
 FORMATO_CATALOGO_HTML = 2
 FORMATO_FICHA = 1
 SCHEMA_JSON = 1
-TITULO_POR_OMISION = "Banco de ejercicios — Programación 1"
+TITULO_POR_OMISION = "Banco de ejercicios"
+
+# Facetas del catálogo que se pueden configurar en temas.yaml (`facetas: [cursada, familia…]`),
+# además de los filtros fijos (unidad, tema, Bloom, dificultad, etiqueta y prerrequisito).
+FACETAS_SOPORTADAS: Dict[str, str] = {
+    "cursada": "Cursada", "subtema": "Subtema", "familia": "Familia", "tipo": "Tipo",
+    "tipo_entrega": "Entrega", "lenguaje": "Lenguaje", "modulo": "Módulo",
+}
+DESCRIPCIONES_POR_LENGUAJE: Dict[str, str] = {
+    "c": ("Ejercicios prácticos de C con sus casos de prueba, pistas progresivas y paquetes `.ripkg` "
+          "para verificarlos en tu máquina con `ripley`."),
+    "java": ("Ejercicios prácticos de Java y programación orientada a objetos, con sus suites JUnit, "
+             "pistas progresivas y el código inicial de cada práctica."),
+}
 
 DIR_ASSETS = "assets"
 DIR_DIAGRAMAS = f"{DIR_ASSETS}/diagramas"
@@ -248,7 +262,20 @@ def _cabecera_h(e: EjercicioSitio) -> Optional[str]:
 
 def _solucion_visible(e: EjercicioSitio, incluir_soluciones: bool) -> bool:
     ej = e.ejercicio
-    return bool(incluir_soluciones and ej.solucion_publicable and ej.solucion_c.strip())
+    return bool(incluir_soluciones and ej.solucion_publicable and ej.tiene_solucion)
+
+
+def _archivos_codigo(archivos: Dict[str, str], lenguaje: str) -> List[Dict[str, str]]:
+    """`[{ruta, html}]` de las fuentes de un árbol (rutas de paquete), resaltadas con el lexer del archivo."""
+    from deckard.core.java import ruta_paquete
+
+    out = []
+    for rel in sorted(archivos):
+        ruta = ruta_paquete(rel)
+        lexer = {".java": "java", ".c": "c", ".h": "c", ".gradle": "groovy", ".kts": "kotlin", ".xml": "xml",
+                 ".md": "markdown", ".properties": "properties"}.get(Path(rel).suffix, lenguaje if rel.endswith(".java") else "text")
+        out.append({"ruta": ruta, "html": resaltar(archivos[rel], lexer)})
+    return out
 
 
 def _visibilidad(e: EjercicioSitio) -> str:
@@ -260,15 +287,43 @@ def _valor(v: Any) -> Any:
     return getattr(v, "value", v)
 
 
-def _leer_titulo_sitio(temas: Optional[Path]) -> str:
+_MENCION_CODIGO = re.compile(r"(?<![\[`])`(?P<ruta>\.{0,2}/?[\w./-]+)`(?![\]`(])")
+
+
+def enlazar_menciones_de_ayuda(md: str, rutas: set) -> str:
+    """`` `./documentacion/PATRONES.md` `` → enlace a esa ayuda, si es un archivo de ayuda del ejercicio."""
+    if not rutas:
+        return md
+
+    def cambiar(m: re.Match) -> str:
+        return f"[{m.group(0)}]({m.group('ruta')})" if normalizar_ruta(m.group("ruta")) in rutas else m.group(0)
+    return _MENCION_CODIGO.sub(cambiar, md)
+
+
+def leer_config_sitio(temas: Optional[Path]) -> Dict[str, Any]:
+    """`titulo`, `descripcion`, `lenguaje` y `facetas` de la raíz de temas.yaml (los que estén)."""
     if temas is None or not temas.is_file():
-        return TITULO_POR_OMISION
+        return {}
     try:
         datos = yaml.safe_load(temas.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError:
-        return TITULO_POR_OMISION
-    titulo = datos.get("titulo") if isinstance(datos, dict) else None
-    return str(titulo) if titulo else TITULO_POR_OMISION
+        return {}
+    if not isinstance(datos, dict):
+        return {}
+    return {k: datos[k] for k in ("titulo", "descripcion", "lenguaje", "facetas") if datos.get(k) is not None}
+
+
+def facetas_configuradas(config: Dict[str, Any], origen: str = "temas.yaml") -> List[Dict[str, str]]:
+    """`[{campo, titulo}]` de `facetas` (nombres sueltos o `{campo, titulo}`); `SitioError` si no se soporta."""
+    facetas: List[Dict[str, str]] = []
+    for item in config.get("facetas") or []:
+        campo = item if isinstance(item, str) else (item or {}).get("campo") if isinstance(item, dict) else None
+        if not campo or campo not in FACETAS_SOPORTADAS:
+            raise SitioError(f"{origen}: faceta {item!r} no soportada (opciones: {', '.join(FACETAS_SOPORTADAS)}).")
+        titulo = (item.get("titulo") if isinstance(item, dict) else None) or FACETAS_SOPORTADAS[campo]
+        facetas.append({"campo": str(campo), "titulo": str(titulo)})
+    return facetas
+
 
 
 def calcular_hash_build(theme: Theme, ejercicios: Iterable[EjercicioSitio], extras: Iterable[Path] = ()) -> str:
@@ -395,6 +450,10 @@ class _Constructor:
         self.por_dir: Dict[Path, EjercicioSitio] = {}
         self.por_id: Dict[str, EjercicioSitio] = {}
         self.sitio_ctx: Dict[str, Any] = {}
+        self.relaciones: Dict[str, List[Any]] = {}
+        self.todos: Dict[str, Any] = {}             # todos los ejercicios cargados (para relaciones y cadenas)
+        self.facetas: List[Dict[str, str]] = []
+        self.paginas_ayuda: Dict[Path, str] = {}   # archivo .md de ayuda → su página en el sitio
 
     # ---- utilidades --------------------------------------------------------
     def _faltan_svgs(self, pagina: str, faltantes: List[DiagramaFaltante], fuentes: List[Path]) -> None:
@@ -405,8 +464,9 @@ class _Constructor:
 
     def _copiar_asset_ejercicio(self, e: EjercicioSitio, origen: Path) -> str:
         """Copia un archivo del ejercicio a `assets/ejercicios/<id>/` y devuelve su ruta en el sitio."""
+        raiz = self.por_id[e.ejercicio.id].dir if e.ejercicio.id in self.por_id else e.dir  # las ayudas usan subcarpetas
         try:
-            rel = origen.resolve().relative_to(e.dir.resolve()).as_posix()
+            rel = origen.resolve().relative_to(raiz.resolve()).as_posix()
         except ValueError:
             rel = origen.name
         destino_rel = f"{DIR_ASSETS_EJERCICIOS}/{e.ejercicio.id}/{rel}"
@@ -427,6 +487,9 @@ class _Constructor:
                 destino = self.por_dir.get(objetivo if objetivo.is_dir() else objetivo.parent)
                 if destino is not None and (objetivo.is_dir() or objetivo.name == "enunciado.md"):
                     return self.enlaces.url(pagina_ejercicio_html(destino), pagina) + sufijo
+                ayuda = self.paginas_ayuda.get(objetivo)
+                if ayuda is not None:
+                    return self.enlaces.url(ayuda, pagina) + sufijo
                 if objetivo.is_file() and objetivo.suffix != ".md":
                     return self.enlaces.url(self._copiar_asset_ejercicio(e, objetivo), pagina) + sufijo
             if ruta.endswith(".md"):
@@ -448,6 +511,8 @@ class _Constructor:
                   fuentes: Optional[List[Path]] = None) -> ResultadoMarkdownHtml:
         """Diagramas pre-generados + Markdown/MyST → HTML para `pagina`."""
         fuentes = fuentes if fuentes is not None else ([e.dir] if e else [])
+        if e is not None:
+            md = enlazar_menciones_de_ayuda(md, {rel for rel, _ in ayudas_locales(e.ejercicio, e.dir)})
         diag = publicar_diagramas_html(md, fuentes, self.tmp / DIR_DIAGRAMAS,
                                        self.enlaces.url(DIR_DIAGRAMAS, pagina))
         self._faltan_svgs(pagina, diag.faltantes, fuentes)
@@ -503,6 +568,8 @@ class _Constructor:
             "href": self.enlaces.url(pagina_ejercicio_html(e), pagina),
             "ripkg_href": self.enlaces.url(e.ripkg, pagina) if self.op.paquetes and ej.id in self.paquetes else None,
             "md_href": self.enlaces.url(_sin_ext(pagina_ejercicio_html(e)) + ".md", pagina) if self.op.md else None,
+            "lenguaje": ej.lenguaje,
+            "lenguaje_nombre": ej.lenguaje_nombre,
         }
 
     def _ref_ejercicio(self, eid: str, pagina: str) -> Dict[str, Any]:
@@ -510,6 +577,78 @@ class _Constructor:
         if destino is None:
             return {"id": eid, "titulo": eid, "href": None}
         return {"id": eid, "titulo": destino.ejercicio.titulo, "href": self.enlaces.url(pagina_ejercicio_html(destino), pagina)}
+
+    def _contrato(self, ej: Any) -> Optional[Dict[str, Any]]:
+        if ej.contrato is None or not ej.contrato.tipos:
+            return None
+        from deckard.core.java import esqueleto_tipo
+
+        return {
+            "tipos": [{"nombre": s.nombre_completo, "ruta": s.ruta, "tipo": s.tipo, "descripcion": s.descripcion,
+                       "html": resaltar(esqueleto_tipo(s), "java")} for s in ej.contrato.tipos],
+            "reglas": list(ej.contrato.reglas),
+        }
+
+    def _relaciones_ctx(self, eid: str, pagina: str) -> List[Dict[str, Any]]:
+        out = []
+        for v in self.relaciones.get(eid, []):
+            ref = self._ref_ejercicio(v.otro, pagina)
+            out.append({**v.como_dict(), "titulo": ref["titulo"], "href": ref["href"]})
+        return out
+
+    def _ayuda_ctx(self, e: EjercicioSitio, pagina: str) -> List[Dict[str, Any]]:
+        """Las ayudas del ejercicio: las declaradas y los archivos locales que enlaza la consigna."""
+        ej = e.ejercicio
+        out: List[Dict[str, Any]] = []
+        vistas: set = set()
+        for a in ej.ayuda:
+            href: Optional[str]
+            if a.url:
+                href, tipo = a.url, "url"
+            elif a.apunte:
+                href, tipo = (self.apunte.url_de(a.apunte) if self.apunte else None), "apunte"
+            else:
+                rel = normalizar_ruta(a.ruta or "")
+                vistas.add(rel)
+                href, tipo = self._href_ayuda_local(e, rel, pagina), "archivo"
+            out.append({"titulo": a.titulo, "descripcion": a.descripcion, "href": href, "tipo": tipo})
+        for rel, _archivo in ayudas_locales(ej, e.dir):
+            if rel not in vistas:
+                out.append({"titulo": Path(rel).stem.replace("_", " ").replace("-", " ").capitalize(),
+                            "descripcion": None, "href": self._href_ayuda_local(e, rel, pagina), "tipo": "archivo"})
+        return out
+
+    def _href_ayuda_local(self, e: EjercicioSitio, rel: str, pagina: str) -> Optional[str]:
+        archivo = (e.dir / rel).resolve()
+        if archivo in self.paginas_ayuda:
+            return self.enlaces.url(self.paginas_ayuda[archivo], pagina)
+        if archivo.is_file():
+            return self.enlaces.url(self._copiar_asset_ejercicio(e, archivo), pagina)
+        return None
+
+    def preparar_ayudas(self) -> None:
+        """Dónde va la página de cada ayuda `.md` (antes de renderizar, para resolver los enlaces)."""
+        for e in self.ejercicios:
+            for rel, archivo in ayudas_locales(e.ejercicio, e.dir):
+                if archivo.suffix == ".md":
+                    self.paginas_ayuda[archivo.resolve()] = (
+                        f"{DIR_CONSIGNAS}/{e.ejercicio.tema}/{e.ejercicio.id}/ayuda/{_sin_ext(rel)}.html")
+
+    def paginas_de_ayuda(self, e: EjercicioSitio) -> None:
+        """Una página por cada ayuda `.md` del ejercicio, con su navegación de vuelta a la consigna."""
+        for rel, archivo in ayudas_locales(e.ejercicio, e.dir):
+            pagina = self.paginas_ayuda.get(archivo.resolve())
+            if pagina is None:
+                continue
+            titulo = next((a.titulo for a in e.ejercicio.ayuda if a.ruta and normalizar_ruta(a.ruta) == rel),
+                          Path(rel).stem.replace("_", " ").replace("-", " ").capitalize())
+            # Los enlaces e imágenes de la ayuda son relativos a su propio archivo.
+            sub = EjercicioSitio(dir=archivo.parent, ejercicio=e.ejercicio, pagina=e.pagina, ripkg=e.ripkg)
+            res = self._markdown(archivo.read_text(encoding="utf-8"), sub, pagina, "ayuda", fuentes=[e.dir])
+            ctx = self._comun(pagina, "ejercicio", titulo, res.tiene_mermaid, res.tiene_math)
+            ctx["ayuda"] = {"titulo": titulo, "ruta": rel, "html": res.html}
+            ctx["ejercicio"] = self._resumen_ejercicio(e, pagina) | {"tema_href": self.enlaces.url(pagina_tema_html(e.ejercicio.tema), pagina)}
+            self._escribir(pagina, "ayuda.html", ctx)
 
     # ---- páginas -----------------------------------------------------------
     def pagina_ejercicio(self, e: EjercicioSitio) -> None:
@@ -519,10 +658,10 @@ class _Constructor:
         pistas = [self._markdown(p, e, pagina, f"pista{i}") for i, p in enumerate(ej.pistas, 1)]
         visible = _solucion_visible(e, self.op.incluir_soluciones)
         cabecera = _cabecera_h(e)
-        codigo_reglas = (ej.solucion_c or "") + "\n" + (cabecera or "")
+        codigo_reglas = (ej.codigo_solucion or "") + "\n" + (cabecera or "")
         reglas: List[Dict[str, Optional[str]]] = []
         if visible:
-            for regla in self.temario.reglas_de(codigo_reglas):
+            for regla in self.temario.reglas_de(codigo_reglas, ej.lenguaje):
                 ruta = self.temario.reglas[regla].get("apunte")
                 url = (self.apunte.url_de(ruta) if self.apunte else ruta) if ruta else None
                 reglas.append({"nombre": regla, "url": url})
@@ -537,7 +676,7 @@ class _Constructor:
             "tipo_entrega": ej.tipo_entrega,
             "visibilidad_solucion": _visibilidad(e),
             "cabecera_h": cabecera,
-            "cabecera_h_html": resaltar(cabecera, "c") if cabecera else None,
+            "cabecera_h_html": resaltar(cabecera, ej.lexer if ej.es_java else "c") if cabecera else None,
             "header_name": ej.header_name or f"{ej.id}.h",
             "enunciado_html": enunciado.html,
             "tests_casos": cargar_tests_ejercicio(e.dir),
@@ -545,7 +684,17 @@ class _Constructor:
             "funciones": [f.model_dump(exclude_none=True) | {"firma": f.firma} for f in ej.funciones],
             "rubrica": [r.model_dump() for r in (ej.rubrica or [])],
             "pistas_html": [p.html for p in pistas],
-            "solucion_html": resaltar(ej.solucion_c, "c") if visible else None,
+            "solucion_html": (resaltar(ej.solucion_c, ej.lexer) if (ej.solucion_c or "").strip() else None) if visible else None,
+            # Multiarchivo (Java): una pestaña por archivo, con la ruta de paquete.
+            "solucion_archivos": _archivos_codigo(ej.archivos_solucion, ej.lexer) if visible else [],
+            "starter_archivos": _archivos_codigo(ej.archivos_starter, ej.lexer) if ej.es_java else [],
+            "contrato": self._contrato(ej),
+            "toolchain": ej.herramienta,
+            "version_jdk": ej.version_jdk,
+            "comando": f"ripley run {ej.id}.ripkg" if not ej.es_java else ("mvn test" if ej.herramienta == "maven" else "gradle test"),
+            "relaciones": self._relaciones_ctx(ej.id, pagina),
+            "cadena_base": [self._ref_ejercicio(i, pagina) for i in cadena_base(ej.id, self.todos)],
+            "ayuda": self._ayuda_ctx(e, pagina),
             "apunte_links": [{"titulo": t, "url": u} for t, u in _enlaces_apunte(ej.tema, self.temario, self.apunte)],
             "reglas_estilo": reglas,
             "json_href": self.enlaces.url(_sin_ext(pagina) + ".json", pagina),
@@ -556,6 +705,7 @@ class _Constructor:
         ctx = self._comun(pagina, "ejercicio", ej.titulo, tiene_mermaid, tiene_math)
         ctx["ejercicio"] = ficha
         self._escribir(pagina, "ejercicio.html", ctx)
+        self.paginas_de_ayuda(e)
         if self.op.md:
             self.md_ejercicio(e)
         self.json_ejercicio(e, cabecera)
@@ -571,8 +721,8 @@ class _Constructor:
         if not (self.op.paquetes and ej.id in self.paquetes):
             md = _ADMONITION_RIPKG.sub("", md)
         teoria = _bloque_teoria(ej.tema, self.temario, self.apunte, f"tema-{ej.tema}.html",
-                                self.temario.reglas_de((ej.solucion_c or "") + "\n" + (_cabecera_h(e) or "")))
-        md = md.rstrip("\n") + "\n" + "\n".join(teoria)
+                                self.temario.reglas_de((ej.codigo_solucion or "") + "\n" + (_cabecera_h(e) or ""), ej.lenguaje))
+        md = md.rstrip("\n") + "\n" + "\n".join(teoria) + self._md_relaciones_y_ayuda(e, pagina_md)
         diag = publicar_diagramas_html(md, [e.dir], self.tmp / DIR_DIAGRAMAS, _rel(DIR_DIAGRAMAS, pagina_md))
         md = diag.markdown
 
@@ -591,6 +741,25 @@ class _Constructor:
         destino.parent.mkdir(parents=True, exist_ok=True)
         destino.write_text(md.rstrip("\n") + "\n", encoding="utf-8")
 
+    def _md_relaciones_y_ayuda(self, e: EjercicioSitio, pagina_md: str) -> str:
+        lineas: List[str] = []
+        relaciones = self._relaciones_ctx(e.ejercicio.id, pagina_md)
+        if relaciones:
+            lineas += ["", "## 🔗 Relación con otros enunciados", ""]
+            for r in relaciones:
+                destino = f"[{r['titulo']}]({_sin_ext(r['href'])}.md)" if r["href"] and self.op.md else (
+                    f"[{r['titulo']}]({r['href']})" if r["href"] else f"`{r['ejercicio']}`")
+                extra = f" ({', '.join(f'`{a}`' for a in r['artefactos'])})" if r["artefactos"] else ""
+                desc = f": {r['descripcion']}" if r["descripcion"] else ""
+                lineas.append(f"- **{r['etiqueta']}** {destino}{extra}{desc}")
+        ayuda = self._ayuda_ctx(e, pagina_md)
+        if ayuda:
+            lineas += ["", "## 🧭 Ayuda adicional", ""]
+            for a in ayuda:
+                texto = f"[{a['titulo']}]({a['href']})" if a["href"] else a["titulo"]
+                lineas.append(f"- {texto}" + (f": {a['descripcion']}" if a["descripcion"] else ""))
+        return ("\n".join(lineas) + "\n") if lineas else ""
+
     def json_ejercicio(self, e: EjercicioSitio, cabecera: Optional[str]) -> None:
         pagina = pagina_ejercicio_html(e)
         entrada = _entrada_ejercicio(e, self.op.banco, self.temario, self.paquetes.get(e.ejercicio.id), self.apunte)
@@ -601,7 +770,15 @@ class _Constructor:
             "url": url_enunciados_html(self.base_publica, pagina) if self.base_publica else None,
             "cabecera_h": cabecera,
             "enunciado_md": e.ejercicio.enunciado_md,
-            "solucion_c": e.ejercicio.solucion_c if visible else None,
+            "solucion_c": (e.ejercicio.solucion_c or None) if visible else None,
+            "lenguaje": e.ejercicio.lenguaje,
+            "toolchain": e.ejercicio.herramienta,
+            "version_jdk": e.ejercicio.version_jdk,
+            "archivos_solucion": dict(e.ejercicio.archivos_solucion) if visible else None,
+            "archivos_starter": dict(e.ejercicio.archivos_starter),
+            "contrato": e.ejercicio.contrato.model_dump(exclude_none=True) if e.ejercicio.contrato else None,
+            "relaciones": [v.como_dict() for v in self.relaciones.get(e.ejercicio.id, [])],
+            "ayuda": self._ayuda_ctx(e, pagina),
             "html": pagina,
             "md": _sin_ext(pagina) + ".md" if self.op.md else None,
         })
@@ -733,6 +910,13 @@ class _Constructor:
                 "md": _sin_ext(pagina) + ".md" if self.op.md else None,
                 "json": _sin_ext(pagina) + ".json",
             })
+            ej = e.ejercicio
+            for faceta in self.facetas:  # los campos de las facetas configuradas, para filtrar en el cliente
+                entrada[faceta["campo"]] = _valor(getattr(ej, faceta["campo"], None))
+            if ej.lenguaje != "c":
+                entrada["lenguaje"] = ej.lenguaje
+            if ej.relaciones:  # sólo las declaradas; las inversas se derivan del mismo catálogo
+                entrada["relaciones"] = [{"tipo": r.tipo, "ejercicio": r.ejercicio} for r in ej.relaciones]
             ejercicios.append(entrada)
         catalogo = {
             "formato": FORMATO_CATALOGO_HTML,
@@ -836,8 +1020,22 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
         c.ejercicios, c.guias = ejercicios, guias
         c.por_dir = {e.dir.resolve(): e for e in ejercicios}
         c.por_id = {e.ejercicio.id: e for e in ejercicios}
+        config = leer_config_sitio(op.temas)
+        c.facetas = facetas_configuradas(config)
+        c.todos = {e.ejercicio.id: e.ejercicio for e in ejercicios}
+        c.relaciones = grafo_relaciones(c.todos.values())
+        conteo_lenguajes: Dict[str, int] = {}
+        for e in ejercicios:
+            conteo_lenguajes[e.ejercicio.lenguaje] = conteo_lenguajes.get(e.ejercicio.lenguaje, 0) + 1
+        lenguaje = str(config.get("lenguaje") or (max(conteo_lenguajes, key=lambda k: conteo_lenguajes[k]) if conteo_lenguajes else "c"))
+        descripcion = str(config.get("descripcion") or theme.descripcion_sitio or DESCRIPCIONES_POR_LENGUAJE.get(lenguaje, DESCRIPCIONES_POR_LENGUAJE["c"]))
         c.sitio_ctx = {
-            "titulo": _leer_titulo_sitio(op.temas),
+            "titulo": str(config.get("titulo") or theme.titulo_sitio or TITULO_POR_OMISION),
+            "descripcion": descripcion,
+            "descripcion_html": renderizar_inline_html(descripcion),
+            "lenguaje": lenguaje,
+            "lenguaje_nombre": {"c": "C", "java": "Java"}.get(lenguaje, lenguaje),
+            "facetas": c.facetas,
             "version": __version__,
             "hash_build": calcular_hash_build(theme, ejercicios, [p for p in (op.temas,) if p is not None]
                                               + [g.origen for g in guias]),
@@ -848,6 +1046,7 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
             resumen.paquetes = len(c.paquetes)
 
         c.estaticos()
+        c.preparar_ayudas()
         for e in ejercicios:
             c.pagina_ejercicio(e)
         por_tema = _por_tema(ejercicios)

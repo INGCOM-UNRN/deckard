@@ -35,3 +35,24 @@
 {% endfor %}
 </dl>
 {%- endmacro %}
+
+{% macro pestanas_codigo(archivos, prefijo) -%}
+{% if archivos | length == 1 %}
+<p class="archivo-ruta"><code>{{ archivos[0].ruta }}</code></p>
+{{ archivos[0].html | safe }}
+{% else %}
+<div class="tab-set tab-set-codigo">
+  <div class="tab-lista" role="tablist">
+  {% for a in archivos %}
+    <button type="button" role="tab" id="{{ prefijo }}-tab-{{ loop.index0 }}" aria-controls="{{ prefijo }}-panel-{{ loop.index0 }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">{{ a.ruta.split('/')[-1] }}</button>
+  {% endfor %}
+  </div>
+  {% for a in archivos %}
+  <div role="tabpanel" id="{{ prefijo }}-panel-{{ loop.index0 }}" aria-labelledby="{{ prefijo }}-tab-{{ loop.index0 }}"{% if not loop.first %} hidden{% endif %}>
+    <p class="archivo-ruta"><code>{{ a.ruta }}</code></p>
+    {{ a.html | safe }}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{%- endmacro %}

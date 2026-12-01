@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block contenido %}
+<nav class="migas" aria-label="Migas de pan"><a href="{{ nav.enlaces[0].href }}">Inicio</a> › <a href="{{ ejercicio.tema_href }}">{{ ejercicio.tema_titulo }}</a> › <a href="{{ ejercicio.href }}">{{ ejercicio.titulo }}</a> › <span>{{ ayuda.titulo }}</span></nav>
+<article class="ejercicio ayuda-pagina">
+  <p class="tenue">Ayuda de <a href="{{ ejercicio.href }}">{{ ejercicio.titulo }}</a> · <code>{{ ayuda.ruta }}</code></p>
+  {{ ayuda.html | safe }}
+  <p class="volver"><a href="{{ ejercicio.href }}">← Volver a la consigna</a></p>
+</article>
+{% endblock %}

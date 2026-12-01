@@ -189,6 +189,18 @@
       var listaPre = document.getElementById("lista-prerrequisitos");
       Object.keys(prereqs).sort().forEach(function (p) { var o = document.createElement("option"); o.value = p; listaPre.appendChild(o); });
 
+      // Facetas configuradas en temas.yaml (cursada, familia…): valores tomados del catálogo.
+      form.querySelectorAll("[data-faceta]").forEach(function (select) {
+        var campo = select.getAttribute("data-faceta");
+        var valores = {};
+        datos.ejercicios.forEach(function (e) {
+          var v = e[campo];
+          if (v !== null && v !== undefined && v !== "") valores[String(v)] = true;
+        });
+        Object.keys(valores).sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); })
+          .forEach(function (v) { opcion(select, v, v.replace(/_/g, " ")); });
+      });
+
       var params = new URLSearchParams(location.search);
       ["q", "unidad", "tema", "bloom", "dificultad", "tag", "prerrequisito"].forEach(function (n) {
         if (params.get(n) && campo(n)) campo(n).value = params.get(n);
@@ -210,12 +222,16 @@
       var tag = normalizar(campo("tag").value.trim());
       var pre = normalizar(campo("prerrequisito").value.trim());
       var unidades = temaUnidad();
+      var facetas = Array.prototype.map.call(form.querySelectorAll("[data-faceta]"), function (s) {
+        return { campo: s.getAttribute("data-faceta"), valor: s.value };
+      }).filter(function (f) { return f.valor; });
 
       filtrados = datos.ejercicios.filter(function (e) {
         if (tema && e.tema !== tema) return false;
         if (unidad && (unidades[e.tema] || String(e.unidad || "complementarias")) !== unidad) return false;
         if (bloom && String(e.bloom) !== bloom) return false;
         if (dificultad && e.dificultad !== dificultad) return false;
+        if (facetas.some(function (f) { return String(e[f.campo] === null || e[f.campo] === undefined ? "" : e[f.campo]) !== f.valor; })) return false;
         if (tag && !(e.tags || []).some(function (t) { return normalizar(t).indexOf(tag) !== -1; })) return false;
         if (pre) {
           var reqs = (e.prerrequisitos || []).concat((e.tags || []).filter(function (t) { return /^(dep|req|prereq):/.test(t); })

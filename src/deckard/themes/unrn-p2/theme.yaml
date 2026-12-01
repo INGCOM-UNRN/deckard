@@ -1,0 +1,24 @@
+# Theme de la cátedra Programación 2 (Java / OOP, UNRN Sede Andina) para `deckard export html`.
+# Hereda de `default` todo lo que no redefine: plantillas, app.js, pygments.css y vendor/.
+schema_version: 1
+nombre: unrn-p2
+version: "1.0.0"
+titulo_sitio: "Banco de ejercicios — Programación 2"
+descripcion_sitio: "Ejercicios de Java y programación orientada a objetos de Programación 2: consignas, código inicial, suites JUnit y pistas progresivas."
+tokens_default:
+  --unrn-rojo: "#eb2141"
+  --unrn-negro: "#182031"
+  --unrn-gris: "#eeeeee"
+  --p2-acento: "#1f6feb"
+css_extra:
+  - unrn.css
+footer_html: |
+  <div class="pie-unrn">
+    <p class="pie-unrn-titulo">Universidad Nacional de Río Negro · Sede Andina</p>
+    <p>Programación 2 — Banco de enunciados (Java y programación orientada a objetos)</p>
+    <ul class="pie-unrn-enlaces">
+      <li><a href="https://www.unrn.edu.ar">Sitio oficial</a></li>
+      <li><a href="https://ingcom-unrn-pii.github.io">Apunte de Programación 2</a></li>
+      <li><a href="https://github.com/INGCOM-UNRN-PII">GitHub INGCOM-UNRN-PII</a></li>
+    </ul>
+  </div>

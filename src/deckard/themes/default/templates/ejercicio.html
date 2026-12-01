@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badges %}
+{% from "_macros.html" import badges, pestanas_codigo %}
 {% set e = ejercicio %}
 {% block contenido %}
 <nav class="migas" aria-label="Migas de pan"><a href="{{ nav.enlaces[0].href }}">Inicio</a> › <a href="{{ e.tema_href }}">{{ e.tema_titulo }}</a> › <span>{{ e.titulo }}</span></nav>
@@ -14,12 +14,31 @@
 <section class="acciones" aria-label="Descargas">
   {% if e.ripkg_href %}
   <a class="boton" href="{{ e.ripkg_href }}" download>📦 Descargar {{ e.id }}.ripkg</a>
-  <span class="comando"><code>ripley run {{ e.id }}.ripkg</code>
-    <button type="button" class="boton boton-chico boton-secundario" data-copiar="ripley run {{ e.id }}.ripkg">Copiar</button></span>
+  {% endif %}
+  {% if e.ripkg_href or e.lenguaje != 'c' %}
+  <span class="comando"><code>{{ e.comando }}</code>
+    <button type="button" class="boton boton-chico boton-secundario" data-copiar="{{ e.comando }}">Copiar</button></span>
   {% endif %}
   {% if e.md_href %}<a class="boton boton-secundario" href="{{ e.md_href }}">📄 Markdown</a>{% endif %}
   <a class="boton boton-secundario" href="{{ e.json_href }}">{} JSON</a>
 </section>
+
+{% if e.cadena_base or e.relaciones %}
+<aside class="admonition note relaciones"><p class="admonition-title">🔗 Relación con otros enunciados</p>
+  {% if e.cadena_base %}
+  <p class="cadena">Se construye sobre:
+    {% for b in e.cadena_base %}{% if b.href %}<a href="{{ b.href }}">{{ b.titulo }}</a>{% else %}<code>{{ b.id }}</code>{% endif %}{% if not loop.last %} → {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+  <ul>
+  {% for r in e.relaciones %}
+    <li class="relacion relacion-{{ r.tipo }}{% if r.sentido == 'inversa' %} inversa{% endif %}"><strong>{{ r.etiqueta }}</strong>
+      {% if r.href %}<a href="{{ r.href }}">{{ r.titulo }}</a>{% else %}<code>{{ r.ejercicio }}</code>{% endif %}{% if r.artefactos %} ({% for a in r.artefactos %}<code>{{ a }}</code>{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}{% if r.descripcion %}: {{ r.descripcion }}{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+</aside>
+{% endif %}
 
 {% if e.apunte_links %}
 <aside class="admonition seealso"><p class="admonition-title">📖 Teoría en el apunte</p>
@@ -31,6 +50,30 @@
   <h2>Consigna</h2>
   {{ e.enunciado_html | safe }}
 </section>
+
+{% if e.ayuda %}
+<aside class="admonition tip ayuda"><p class="admonition-title">🧭 Ayuda adicional</p>
+  <ul>
+  {% for a in e.ayuda %}
+    <li>{% if a.href %}<a href="{{ a.href }}">{{ a.titulo }}</a>{% else %}{{ a.titulo }}{% endif %}{% if a.descripcion %}: {{ a.descripcion }}{% endif %}</li>
+  {% endfor %}
+  </ul>
+</aside>
+{% endif %}
+
+{% if e.contrato %}
+<section class="seccion contrato">
+  <h2>Contrato</h2>
+  {% if e.contrato.reglas %}<p class="tenue">Reglas de arquitectura: {% for r in e.contrato.reglas %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {{ pestanas_codigo(e.contrato.tipos, 'contrato') }}
+</section>
+{% endif %}
+
+{% if e.starter_archivos %}
+<details class="dropdown codigo-provisto"><summary>Código provisto ({{ e.starter_archivos | length }} archivo{{ 's' if e.starter_archivos | length != 1 }})</summary>
+  <div class="details-cuerpo">{{ pestanas_codigo(e.starter_archivos, 'starter') }}</div>
+</details>
+{% endif %}
 
 {% if e.funciones %}
 <section class="seccion">
@@ -97,16 +140,17 @@
 </section>
 {% endif %}
 
-{% if e.solucion_html %}
+{% if e.solucion_html or e.solucion_archivos %}
+{% set codigo_solucion %}{% if e.solucion_archivos %}{{ pestanas_codigo(e.solucion_archivos, 'solucion') }}{% else %}{{ e.solucion_html | safe }}{% endif %}{% endset %}
 <section class="seccion solucion solucion-{{ e.visibilidad_solucion }}">
   <h2>Solución de cátedra</h2>
   {% if e.visibilidad_solucion == 'publica' %}
-    {{ e.solucion_html | safe }}
+    {{ codigo_solucion }}
   {% else %}
     {% if e.visibilidad_solucion == 'protegida' %}
     <p class="aviso">Intentá resolverlo y correr las pruebas antes de mirar la solución.</p>
     {% endif %}
-    <details class="solution"><summary>Ver la solución en C</summary><div class="details-cuerpo">{{ e.solucion_html | safe }}</div></details>
+    <details class="solution"><summary>Ver la solución en {{ e.lenguaje_nombre }}</summary><div class="details-cuerpo">{{ codigo_solucion }}</div></details>
   {% endif %}
   {% if e.reglas_estilo %}
   <p class="reglas">Normas de estilo que aplican:
