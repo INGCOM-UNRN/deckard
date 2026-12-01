@@ -29,6 +29,7 @@ from deckard.cli import (  # noqa: F401  (el import registra los comandos vía s
     qol_b,
     cubrir,
     sitio,
+    practica_gradle,
 )
 
 # Después de registrar todo: cada comando suelto pasa a su grupo y el nombre viejo queda como alias
