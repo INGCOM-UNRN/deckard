@@ -191,6 +191,8 @@ El build es atómico: se arma al lado de `--salida` y sólo la reemplaza si no h
 
 **Directivas MyST soportadas** (en Python, con `markdown-it-py` y Pygments): `tab-set`/`tab-item`, `hint`, `tip`, `note`, `warning`, `danger`, `important`, `seealso`, `admonition`, `dropdown`, `solution`, `exercise`, `code-block` (vallas `:::{x}`, `::: {x}` y ```` ```{x} ````, opciones `:class:`, `:open:`, `:linenos:`, `:label:`, `:caption:`, anidadas), roles `` {doc}`ruta` `` y `` {ref}`etiqueta` ``, tablas GFM, `$…$`/`$$…$$` (KaTeX) y ```` ```mermaid ```` (mermaid.js). KaTeX y mermaid están vendoreados en el theme y sólo se cargan en las páginas que los usan.
 
+**Configuración del banco en `temas.yaml`.** Además de `temas`, `unidades`, `rutas`, `sitios` y `reglas`, la raíz puede declarar `titulo` (si no, el `titulo_sitio` del theme), `descripcion` (la bajada de la portada; si no, una según el lenguaje), `lenguaje` (`c` o `java`: el de los ejercicios que no lo infieren) y `facetas`: filtros extra del catálogo sobre campos de los ejercicios (`cursada`, `subtema`, `familia`, `tipo`, `tipo_entrega`, `lenguaje`, `modulo`), como nombre suelto o `{campo, titulo}`. El código de cada ejercicio se resalta con el lexer de su lenguaje y una solución o un starter de varios archivos se muestra en pestañas, con la ruta de paquete.
+
 **Diagramas pre-generados.** El sitio no dibuja nada al construirse: cada diagrama tiene que estar versionado en `<ejercicio>/diagramas/` (si falta, el build falla):
 
 | Bloque | SVG | Se genera con |
@@ -201,7 +203,109 @@ El build es atómico: se arma al lado de `--salida` y sólo la reemplaza si no h
 
 `<hash>` son los 12 primeros dígitos del SHA-1 del cuerpo del bloque sin sus opciones (`:caption:`, `:width:`), que pasan a la figura. Al cambiar un diagrama hay que regenerar su SVG y commitearlo.
 
-**Themes.** Un theme es `themes/<nombre>/` con `theme.yaml` (`schema_version: 1`, `nombre`, `version`, y opcionales `tokens_default`, `assets`, `css_extra`, `footer_html`), `templates/` (`base.html`, `index.html`, `tema.html`, `guia.html`, `ejercicio.html`, `grafo_tematico.html`, `404.html`) y `static/` (`tokens.css`, `theme.css`, `pygments.css`, `app.js`, `vendor/`). Hereda de `default` archivo por archivo, así que alcanza con redefinir lo que cambia (`unrn-p1` sólo trae `tokens.css`, `unrn.css`, el logo y el pie). `--theme` se busca como ruta, en `./themes/`, en `<banco>/../themes/`, en `~/.config/deckard/themes/` y entre los incluidos. `themes/` sólo lo usa `export html`; `templates/` sigue siendo de `deckard export <objetivo>`.
+**Themes.** Un theme es `themes/<nombre>/` con `theme.yaml` (`schema_version: 1`, `nombre`, `version`, y opcionales `tokens_default`, `assets`, `css_extra`, `footer_html`, `titulo_sitio`, `descripcion_sitio`), `templates/` (`base.html`, `index.html`, `tema.html`, `guia.html`, `ejercicio.html`, `grafo_tematico.html`, `404.html`) y `static/` (`tokens.css`, `theme.css`, `pygments.css`, `app.js`, `vendor/`). Hereda de `default` archivo por archivo, así que alcanza con redefinir lo que cambia (`unrn-p1` y `unrn-p2`, el de Programación 2, sólo traen `tokens.css`, `unrn.css`, el logo, el pie y el título). `--theme` se busca como ruta, en `./themes/`, en `<banco>/../themes/`, en `~/.config/deckard/themes/` y entre los incluidos. `themes/` sólo lo usa `export html`; `templates/` sigue siendo de `deckard export <objetivo>`.
+
+## ☕ Ejercicios Java y OOP (Programación 2)
+
+Un ejercicio Java es multiarchivo y se reconoce solo (fuentes `.java` en `solucion/`, `starter/` o `tests/`);
+también puede declararse con `lenguaje: java`, y un banco entero con `lenguaje: java` en la raíz de `temas.yaml`.
+
+```text
+banco/<tema>/<id>/
+├── ejercicio.yaml        # lenguaje: java · toolchain: javac | gradle | maven · version_jdk: 21 · contrato
+├── enunciado.md
+├── solucion/             # la solución de la cátedra: paquetes directos (ar/unrn/…) o src/main/java/…
+├── starter/              # lo que recibe el alumno: esqueletos, interfaces y excepciones, build.gradle, config/
+├── tests/                # suites JUnit 5 (*Test.java) y datos (.txt, .csv…); también src/test/java/
+└── documentacion/        # ayuda adicional (ver «Relaciones y ayuda»)
+```
+
+El **contrato** es el equivalente OOP de `funciones`: tipos, constructores, métodos (genéricos, `throws`,
+`pre`/`post`) y reglas de arquitectura.
+
+```yaml
+contrato:
+  tipos:
+    - nombre: Cuenta
+      paquete: ar.unrn.banco
+      implementa: ["Comparable<Cuenta>"]
+      constructores: [{parametros: "long inicial"}]
+      metodos:
+        - {nombre: extraer, parametros: "long monto", throws: [SaldoInsuficienteException],
+           pre: "monto > 0", post: "saldo == old(saldo) - monto"}
+    - {nombre: Moneda, paquete: ar.unrn.banco, tipo: enum, constantes: [PESO, DOLAR]}
+  reglas: [dominio-sin-consola, excepciones-catedra, contratos-javadoc]
+  paquetes_consola: [ar.unrn.app]
+```
+
+- `deckard bank lint` reconoce la solución en `solucion/` y las suites `*Test.java`, compara la API de la
+  solución (y el starter) con el contrato (regla `contrato`) y revisa las reglas de arquitectura (`arquitectura`)
+  sin compilar. Las firmas de C no se aplican a Java. `--compilar` compila el `starter/` completo con `javac`
+  (o `gradle compileJava` / `mvn compile` si el ejercicio los declara).
+- `deckard verify` compila starter + solución + tests y corre JUnit 5 (sin `ripley`, que es sólo de C): con
+  `gradle test` o `mvn test` si el ejercicio declara ese toolchain, y si no con `javac` y
+  `junit-platform-console-standalone` (`$DECKARD_JUNIT_JAR` o `~/.cache/deckard/`). Lee el informe XML de
+  cada caso.
+- `deckard doctor --banco banco` exige lo que usa el banco: `gcc` para C; `javac` y `java` para Java (y `gradle`
+  o `mvn` si algún ejercicio los declara). Un banco sólo Java no exige `gcc`.
+- El `.ripkg` lleva el proyecto del alumno (`src/main/java` del starter, `src/test/java`, `build.gradle`,
+  `config/`), nunca la solución, y un `[toolchain]` con lenguaje, herramienta y JDK; los checks son los de Java
+  (`dynamic.junit`, `style.checkstyle`/`style.pmd` si hay `config/`, `architecture.tests`). El starter repo
+  (`export pack --starter`) y el starter ZIP generan un proyecto Gradle (o Maven) con `diagrama.plantuml`
+  si el enunciado tiene un PlantUML.
+- En `temas.yaml`, una regla de estilo con `lenguaje: java` se aplica a los ejercicios Java (las que no lo
+  dicen son de C).
+
+
+### Prácticas Gradle (`deckard practica`)
+
+Una práctica Java es un repositorio Gradle con un subproyecto por ejercicio del banco (uno por práctica, lo habitual):
+
+```bash
+deckard practica nueva tp08 --guia guias/tp08.yaml --catedra ../catedra   # o --catedra ar.unrn:catedra:1.0
+deckard practica agregar tp08 tp8-2026-secuencias-y-patrones                # trae también el TP7 que amplía
+deckard practica sincronizar tp08                                           # sin pisar lo editado (<archivo>.banco)
+deckard practica estado tp08 · deckard practica quitar tp08 <id> · deckard practica verificar tp08
+```
+
+Cada ejercicio lleva su starter, sus tests públicos, el README (consigna, relaciones, ayuda en `docs/`), los
+esqueletos de los tipos del contrato que falten y un `ArquitecturaTest` (ArchUnit) generado desde
+`contrato.reglas`. Las `relaciones` `amplia`/`reutiliza` son dependencias entre subproyectos (o, con
+`--copiar-base`, copias); `--plantilla` copia una plantilla de repositorio y `--con-soluciones` arma la variante
+docente. `.deckard/practica.toml` registra qué salió de dónde, con hashes. El plugin de Gradle `deckard-java`
+expone todo como tareas (`deckardAgregar`, `deckardSincronizar`…), y para máquinas sin Python deckard se
+distribuye como binario (`packaging/construir_binario.py`, workflow `binario.yml`). Ver
+[docs/deckard-java.md](docs/deckard-java.md).
+
+## 🔗 Relaciones y ayuda
+
+Un enunciado puede apoyarse en otros y apuntar a páginas concretas de ayuda:
+
+```yaml
+relaciones:
+  - tipo: amplia                     # amplia | reutiliza | anexo_de | requiere | variante_de | alternativa_a
+    ejercicio: tp7-2026-arreglos-genericos
+    artefactos: ["ArregloDinamico<T>"]
+    descripcion: el motor de la práctica es el arreglo dinámico del TP7
+ayuda:
+  - {titulo: Clasificación de patrones por nivel, ruta: documentacion/PATRONES.md}
+  - {titulo: Excepciones, apunte: "parte_2/06_excepciones.md#jerarquia"}
+  - {titulo: Refactoring Guru, url: "https://refactoring.guru/es"}
+```
+
+- `amplia` (el TP8 extiende el TP7), `reutiliza` (usa sus artefactos), `anexo_de` (el anexo de dominio de un
+  TPI y su consigna unificada), `requiere`, `variante_de` y `alternativa_a`. Cada vínculo se ve en los dos
+  sentidos: el TP7 muestra «Lo amplía: TP8» y la consigna del TPI lista sus anexos.
+- `deckard bank relaciones [id] [--json]` muestra los vínculos y la cadena sobre la que se construye un trabajo
+  (TP7 → TP8 para el TP9). `deckard bank lint` avisa de relaciones a ejercicios inexistentes o no publicados,
+  repetidas y en ciclo.
+- Cada `ayuda` tiene exactamente uno de `ruta` (archivo dentro de la carpeta del ejercicio), `apunte` (página
+  del apunte, que con `--apunte` se valida contra su TOC) o `url`. El lint avisa también de archivos que la
+  consigna enlaza o menciona como ruta relativa (`` `./documentacion/PATRONES.md` ``) y no están.
+- En el sitio HTML, cada ayuda `.md` se publica como página propia (con la navegación de vuelta a la
+  consigna) y la mención en la consigna pasa a ser un enlace; la página del ejercicio tiene las secciones
+  «Relación con otros enunciados» y «Ayuda adicional», y el `.md`, el `.json` y el catálogo llevan las
+  relaciones. El `.ripkg` incluye la ayuda en `ayuda/`.
 
 ## 🏫 Prácticas desde la guía
 
