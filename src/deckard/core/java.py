@@ -160,6 +160,12 @@ def tipos_de_parametros(parametros: str) -> List[str]:
     return tipos
 
 
+def _normalizar_genericos(texto: str) -> str:
+    """`< T extends  Comparable<T> >` → `<T extends Comparable<T>>`."""
+    t = re.sub(r"\s+", " ", texto.strip())
+    return re.sub(r"\s*([<>,&])\s*", lambda m: ", " if m.group(1) == "," else (" & " if m.group(1) == "&" else m.group(1)), t)
+
+
 def _sin_genericos(tipo: str) -> str:
     return re.sub(r"<.*>", "", normalizar_tipo(tipo))
 
@@ -249,7 +255,7 @@ def analizar_fuente(rel: str, texto: str) -> List[TipoEncontrado]:
             tipo = "abstract class"
         cierra = _cerrar_llave(enm, abre)
         encontrado = TipoEncontrado(
-            nombre=m.group("nombre"), paquete=paquete, tipo=tipo, ruta=rel, genericos=genericos.replace(" ", ""),
+            nombre=m.group("nombre"), paquete=paquete, tipo=tipo, ruta=rel, genericos=_normalizar_genericos(genericos),
             extiende=[normalizar_tipo(x) for x in _separar_nivel_cero(extiende.group(1))] if extiende else [],
             implementa=[normalizar_tipo(x) for x in _separar_nivel_cero(implementa.group(1))] if implementa else [],
         )
@@ -281,7 +287,7 @@ def analizar_fuente(rel: str, texto: str) -> List[TipoEncontrado]:
             nombre=nombre, retorno=normalizar_tipo(ret), parametros=tipos_de_parametros(m.group("params")),
             modificadores=mods, throws=[normalizar_tipo(x) for x in _separar_nivel_cero(m.group("throws") or "")],
             javadoc=_javadoc_previo(texto, m.start() + len(m.group(0)) - len(m.group(0).lstrip())),
-            genericos=(m.group("gen") or "").strip().replace(" ", ""),
+            genericos=_normalizar_genericos(m.group("gen") or ""),
         )
         dueño.metodos.append(metodo)
         if nombre == "main" and "static" in mods and metodo.retorno == "void":
@@ -863,7 +869,7 @@ def paquete_base(ej: Ejercicio) -> str:
         return "ar.unrn"
     partes = [p.split(".") for p in paquetes]
     comun: List[str] = []
-    for nivel in zip(*partes):
+    for nivel in zip(*partes, strict=False):
         if len(set(nivel)) != 1:
             break
         comun.append(nivel[0])

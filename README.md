@@ -430,7 +430,7 @@ propias plantillas las usa sin `--template`.
 |:--|:--|
 | `deckard init` | Inicializa la estructura del banco (banco/, guias/). |
 | `deckard compose` | Compone una guía balanceada por carga cognitiva y taxonomía de Bloom. |
-| `deckard doctor` | Verifica dependencias externas del sistema (GCC, Typst, Daedalus, Git). |
+| `deckard doctor` | Verifica dependencias externas del sistema (compiladores del banco, Typst, Daedalus, Git). |
 | `deckard bank` | Inspección del banco de ejercicios. |
 | `deckard verify` | Verificación pedagógica (ripley check), fuzzing (dredd) y arnés de pruebas (vasquez inject). |
 | `deckard tag` | Gestión y consulta de etiquetas (tags) en el banco. |
@@ -440,12 +440,13 @@ propias plantillas las usa sin `--template`.
 | `deckard improve` | Mejora y curaduría pedagógica de consignas y bancos de ejercicios con IA (Gemini, servidor local, OpenCode o Claude). |
 | `deckard quality` | Calidad de consignas y bancos: terminología, tono, ambigüedad, ortografía, duplicados. |
 | `deckard exercise` | Crear y completar ejercicios: esqueletos, variantes, pruebas, rúbricas y diagramas. |
+| `deckard practica` | Prácticas Java como proyectos Gradle: crear, sumar ejercicios del banco, sincronizar y verificar. |
 
 Ayuda de cada comando: `deckard <comando> -h`.
 
 ### Salida JSON
 
-Con `--json`, estos comandos emiten el resultado como JSON por la salida estándar, para usarlo desde scripts, ripley o dredd: `deckard doctor` y `deckard export html`. Los dos llevan `schema_version` y `ok`.
+Con `--json`, estos comandos emiten el resultado como JSON por la salida estándar, para usarlo desde scripts, ripley o dredd: `deckard doctor`. El de `doctor --json` lleva `schema_version` y `ok`.
 
 ### Códigos de salida
 
