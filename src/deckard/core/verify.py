@@ -1,8 +1,10 @@
-"""deckard verify — valida la solución modelo de un ejercicio con ripley.
+"""deckard verify — valida la solución modelo de un ejercicio.
 
-Delegación pura: deckard nunca compila por su cuenta; invoca `ripley check`
-(ubicable vía PATH o --ripley) sobre el directorio del ejercicio y traduce el
-resultado al estado del banco (verificado / fallido).
+C: delegación pura en ripley; deckard no compila por su cuenta: invoca `ripley check` (ubicable vía
+PATH o --ripley) sobre el directorio del ejercicio y traduce el resultado al estado del banco.
+
+Java: ripley sólo tiene backend de C, así que la solución de solucion/ se compila con el starter y se
+pasan las suites JUnit de tests/ (javac + JUnit Platform, Gradle o Maven; ver `deckard.core.java`).
 """
 
 from __future__ import annotations
@@ -44,6 +46,9 @@ def verificar_ejercicio(
         ej = cargar_ejercicio(dir_ejercicio)
     except Exception:
         ej = None
+
+    if ej is not None and ej.es_java:
+        return _verificar_java(dir_ejercicio, ej, timeout)
 
     detalle_fn = ""
     if ej and ej.tests_funciones:
@@ -100,3 +105,17 @@ def verificar_ejercicio(
         resumen_final = resumen[:160]
 
     return ResultadoVerify(dir_ejercicio.name, ok, resumen_final)
+
+
+def _verificar_java(dir_ejercicio: Path, ej, timeout: int) -> ResultadoVerify:
+    from deckard.core.java import HerramientaFaltante, ejecutar_tests_java
+
+    if not ej.tiene_solucion:
+        return ResultadoVerify(ej.id, False, "sin solución de la cátedra en solucion/ (*.java)")
+    if not ej.pruebas_java:
+        return ResultadoVerify(ej.id, False, "sin suites JUnit en tests/ (*Test.java)")
+    try:
+        res = ejecutar_tests_java(dir_ejercicio, ej, timeout=max(timeout, 300))
+    except HerramientaFaltante as exc:
+        return ResultadoVerify(ej.id, False, str(exc))
+    return ResultadoVerify(ej.id, res.ok, res.detalle)

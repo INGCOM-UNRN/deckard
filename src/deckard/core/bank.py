@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import fnmatch
+from functools import lru_cache
 import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import yaml
 from pydantic import ValidationError
@@ -13,6 +14,63 @@ from pydantic import ValidationError
 from deckard.core.models import Ejercicio, GuiaSpec, NivelBloom, Seleccion
 
 ARCHIVO_EJERCICIO = "ejercicio.yaml"
+
+# Árboles de archivos de un ejercicio multiarchivo (Java): la solución de la cátedra, el código que
+# recibe el alumno y las suites de prueba. Se leen sólo los archivos de texto chicos.
+DIR_SOLUCION = "solucion"
+DIR_STARTER = "starter"
+DIR_TESTS = "tests"
+MAX_BYTES_ARCHIVO = 512 * 1024
+_IGNORADOS = {".git", ".gradle", "build", "target", "out", ".idea", "__pycache__"}
+
+
+def leer_arbol(raiz: Path, extensiones: Optional[Tuple[str, ...]] = None) -> Dict[str, str]:
+    """`{ruta relativa POSIX: texto}` de los archivos de texto bajo `raiz` (opcionalmente filtrados por extensión)."""
+    if not raiz.is_dir():
+        return {}
+    archivos: Dict[str, str] = {}
+    for f in sorted(raiz.rglob("*")):
+        rel = f.relative_to(raiz)
+        if not f.is_file() or any(p in _IGNORADOS for p in rel.parts[:-1]):
+            continue
+        if extensiones is not None and not f.name.endswith(extensiones):
+            continue
+        if f.stat().st_size > MAX_BYTES_ARCHIVO:
+            continue
+        try:
+            archivos[rel.as_posix()] = f.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+    return archivos
+
+
+@lru_cache(maxsize=64)
+def _lenguaje_de_temas(temas: Path, _mtime: float) -> Optional[str]:
+    try:
+        datos = yaml.safe_load(temas.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    valor = datos.get("lenguaje") if isinstance(datos, dict) else None
+    return str(valor) if valor in ("c", "java") else None
+
+
+def lenguaje_del_banco(dir_ej: Path) -> Optional[str]:
+    """El `lenguaje:` del temas.yaml del repositorio (buscado hacia arriba desde el ejercicio), si lo declara."""
+    for ancestro in list(dir_ej.resolve().parents)[:5]:
+        temas = ancestro / "temas.yaml"
+        if temas.is_file():
+            return _lenguaje_de_temas(temas, temas.stat().st_mtime)
+    return None
+
+
+def inferir_lenguaje(dir_ej: Path) -> str:
+    """El lenguaje de un ejercicio que no lo declara: `java` si trae fuentes `.java` (solucion/, starter/,
+    tests/ o src/); si no, el `lenguaje:` del temas.yaml del banco; si no, `c`."""
+    for sub in (DIR_SOLUCION, DIR_STARTER, DIR_TESTS, "src"):
+        d = dir_ej / sub
+        if d.is_dir() and next(d.rglob("*.java"), None) is not None:
+            return "java"
+    return lenguaje_del_banco(dir_ej) or "c"
 
 
 @dataclass
@@ -72,6 +130,15 @@ def cargar_ejercicio(dir_ejercicio: Path) -> Ejercicio:
     if cabecera.is_file() and p.is_dir():
         datos["header_c"] = cabecera.read_text(encoding="utf-8")
         datos["header_name"] = cabecera.name
+
+    # Ejercicios multiarchivo (Java): solucion/, starter/ y las suites de tests/ (o src/test/java).
+    if not datos.get("lenguaje"):
+        datos["lenguaje"] = inferir_lenguaje(dir_ej)
+    datos["archivos_solucion"] = leer_arbol(dir_ej / DIR_SOLUCION)
+    datos["archivos_starter"] = leer_arbol(dir_ej / DIR_STARTER)
+    tests = leer_arbol(dir_ej / DIR_TESTS, (".java",))
+    tests.update({f"src/test/java/{r}": c for r, c in leer_arbol(dir_ej / "src" / "test" / "java", (".java",)).items()})
+    datos["archivos_tests"] = tests
     try:
         return Ejercicio(**datos)
     except ValidationError as exc:

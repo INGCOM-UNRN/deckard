@@ -49,15 +49,37 @@ clean:
 """
 
 
+def _archivos_starter_java(ejercicio: Ejercicio, dir_ejercicio: Optional[Path], incluir_tests: bool) -> Dict[str, bytes]:
+    """El proyecto Gradle/Maven del alumno (src/main/java, src/test/java, build, config/), sin la solución."""
+    from deckard.core.java import armar_proyecto, esqueleto_tipo
+    from deckard.core.pack import primer_plantuml
+
+    if dir_ejercicio is None:
+        raise ValueError(f"El starter Java de {ejercicio.id} necesita la carpeta del ejercicio.")
+    proyecto = armar_proyecto(dir_ejercicio, ejercicio, con_solucion=False, con_tests=incluir_tests, incluir_ocultos=False)
+    if ejercicio.contrato:
+        for spec in ejercicio.contrato.tipos:
+            proyecto.archivos.setdefault(f"src/main/java/{spec.ruta}", esqueleto_tipo(spec).encode("utf-8"))
+    archivos = dict(proyecto.archivos)
+    plantuml = primer_plantuml(ejercicio.enunciado_md)
+    if plantuml:
+        archivos["diagrama.plantuml"] = (plantuml + "\n").encode("utf-8")
+    archivos[".gitignore"] = b"build/\n.gradle/\ntarget/\nout/\n.idea/\n*.class\n"
+    return archivos
+
+
 def empaquetar_starter_zip(
     ejercicio: Ejercicio,
     out_zip: Optional[Path] = None,
     incluir_tests: bool = True,
     incluir_pistas: bool = True,
+    dir_ejercicio: Optional[Path] = None,
 ) -> Tuple[Path, str, str]:
     """
     Empaqueta el starter kit de un ejercicio en un archivo ZIP con clave de entrega.
     Retorna (ruta_zip, clave_entrega, sha256_zip).
+
+    C: `<id>.c` + Makefile. Java: el proyecto Gradle/Maven (necesita `dir_ejercicio`).
     """
     now_iso = datetime.now(timezone.utc).isoformat()
     clave_entrega = generar_clave_entrega(ejercicio.id, now_iso)
@@ -119,10 +141,28 @@ def empaquetar_starter_zip(
     readme_content.append("## Instrucciones de Compilación y Entrega")
     readme_content.append("")
     readme_content.append("```bash")
-    readme_content.append("make build   # Compila con flags estrictos de cátedra")
-    readme_content.append("make test    # Ejecuta la suite de pruebas")
+    if ejercicio.es_java:
+        if ejercicio.herramienta == "maven":
+            readme_content.append("mvn test       # Compila y corre las pruebas JUnit")
+        else:
+            readme_content.append("gradle test    # Compila y corre las pruebas JUnit")
+    else:
+        readme_content.append("make build   # Compila con flags estrictos de cátedra")
+        readme_content.append("make test    # Ejecuta la suite de pruebas")
     readme_content.append("```")
     readme_content.append("")
+
+    if ejercicio.es_java:
+        archivos_java = _archivos_starter_java(ejercicio, dir_ejercicio, incluir_tests)
+        metadata["lenguaje"] = "java"
+        metadata["toolchain"] = ejercicio.herramienta
+        with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"{ejercicio.id}/README.md", "\n".join(readme_content))
+            for rel, datos in sorted(archivos_java.items()):
+                zf.writestr(f"{ejercicio.id}/{rel}", datos)
+            zf.writestr(f"{ejercicio.id}/ENTREGA_KEY.txt", f"{clave_entrega}\n")
+            zf.writestr(f"{ejercicio.id}/metadata.json", json.dumps(metadata, indent=2, ensure_ascii=False))
+        return dest_zip, clave_entrega, _calcular_hash(dest_zip.read_bytes())
 
     with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         # 1. README.md
@@ -183,7 +223,13 @@ def empaquetar_guia_zip(
         zf.writestr("GUIA_METADATA.json", json.dumps(manifest_guia, indent=2, ensure_ascii=False))
         zf.writestr("CLAVE_ENTREGA.txt", f"{clave_maestra}\n")
 
-        for ej in ejercicios:
+        for dir_ej, ej in [(d, e) for d, e in items if e is not None]:
+            if ej.es_java:
+                for rel_java, contenido in sorted(_archivos_starter_java(ej, dir_ej, True).items()):
+                    zf.writestr(f"{ej.id}/{rel_java}", contenido)
+                zf.writestr(f"{ej.id}/README.md", f"# {ej.titulo}\n\n{ej.enunciado_md}\n")
+                zf.writestr(f"{ej.id}/ENTREGA_KEY.txt", f"{generar_clave_entrega(ej.id, now_iso)}\n")
+                continue
             # Empaquetar cada ejercicio en su subcarpeta
             _, clave_ej, _ = empaquetar_starter_zip(ej)
             # Leer starter code

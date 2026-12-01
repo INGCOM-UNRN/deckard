@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import shutil
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from rich.table import Table
 import typer
@@ -136,7 +136,7 @@ def cmd_lint(
     temas: Optional[Path] = typer.Option(None, "--temas", help="temas.yaml (por omisión <banco>/../temas.yaml, si existe)."),
     guias: Optional[Path] = typer.Option(None, "--guias", help="Directorio de guías (por omisión <banco>/../guias, si existe)."),
     apunte: Optional[Path] = typer.Option(None, "--apunte", help="Repositorio del apunte: revisa las páginas citadas y los bloques de export apunte."),
-    compilar: bool = typer.Option(False, "--compilar", help="Compilar también el starter_code de cada ejercicio."),
+    compilar: bool = typer.Option(False, "--compilar", help="Compilar también el starter de cada ejercicio (starter_code con gcc; starter/ Java con javac o Gradle/Maven)."),
     verificar_soluciones: bool = typer.Option(False, "--verificar-soluciones", help="Pasar cada solución publicable por ripley check (lento)."),
     ripley: Optional[str] = typer.Option(None, "--ripley", help="Ejecutable de ripley para --verificar-soluciones (por omisión, el del PATH)."),
     estricto: bool = typer.Option(False, "--estricto", help="Salir con 1 también si hay avisos."),
@@ -166,11 +166,27 @@ def cmd_lint(
         raise typer.Exit(code=1) from exc
 
     if compilar:
+        from deckard.core.java import HerramientaFaltante, compilar_starter
+
+        sin_java: Optional[str] = None
         for dir_ej, ej in buscar_ejercicios(banco, patron=patron, recursivo=True):
-            if (ej.starter_code or "").strip():
+            if ej.es_java:
+                # Java: el árbol starter/ completo junto (paquetes e interfaces entre sí), con javac o Gradle/Maven.
+                if sin_java is not None or not ej.archivos_starter:
+                    continue
+                try:
+                    error = compilar_starter(dir_ej, ej)
+                except HerramientaFaltante as exc:
+                    sin_java = str(exc)
+                    continue
+            elif (ej.starter_code or "").strip():
                 error = _starter_no_compila(ej.starter_code)
-                if error:
-                    res.hallazgos.append(Hallazgo(ERROR, "starter", dir_ej.relative_to(banco).as_posix(), error))
+            else:
+                continue
+            if error:
+                res.hallazgos.append(Hallazgo(ERROR, "starter", dir_ej.relative_to(banco).as_posix(), error))
+        if sin_java and not as_json:
+            console.print(f"[yellow]! No se compilaron los starters Java: {sin_java}[/yellow]")
 
     falla = bool(res.errores) or (estricto and bool(res.avisos))
     if as_json:
@@ -307,18 +323,19 @@ def cmd_unpack(
 @app.command("doctor")
 def cmd_doctor(
     json_output: bool = typer.Option(False, "--json", help="Emitir el diagnóstico como JSON (schema_version 1.0.0)."),
+    banco: Path = typer.Option(Path("banco"), "--banco", help="Banco cuyos lenguajes definen lo requerido (gcc para C; javac/java, y gradle o mvn, para Java)."),
 ) -> None:
-    """Verifica dependencias externas del sistema (GCC, Typst, Daedalus, Git)."""
+    """Verifica dependencias externas del sistema (compiladores del banco, Typst, Daedalus, Git)."""
     from deckard.core.doctor import diagnosticar, ejecutar_diagnostico_doctor, informe_json
     if json_output:
         import json
 
-        informe = informe_json(diagnosticar())
+        informe = informe_json(diagnosticar(banco))
         print(json.dumps(informe, ensure_ascii=False, indent=2))
         if not informe["ok"]:
             raise typer.Exit(code=1)
         return
-    ok = ejecutar_diagnostico_doctor(console=console)
+    ok = ejecutar_diagnostico_doctor(console=console, banco=banco)
     if not ok:
         raise typer.Exit(code=1)
 
@@ -366,3 +383,53 @@ def cmd_bank_schema(
         console.print(f"[green]✓ Esquema guardado en {output}[/green]")
     else:
         print(texto, end="")
+
+
+@bank_app.command("relaciones")
+def cmd_relaciones(
+    ejercicio_id: Optional[str] = typer.Argument(None, metavar="[ID]", help="Ejercicio; sin él, todas las relaciones del banco."),
+    banco: Path = typer.Option(Path("banco"), "--banco", help="Directorio raíz del banco."),
+    as_json: bool = typer.Option(False, "--json", help="Salida en JSON (vínculos directos e inversos y cadena de base)."),
+) -> None:
+    """Relaciones entre enunciados (amplia, reutiliza, anexo_de, requiere…), en los dos sentidos.
+
+    Con un id muestra sus vínculos y la cadena de trabajos sobre la que se construye (TP7 → TP8 para el TP9).
+    """
+    import json
+
+    from deckard.core.relaciones import cadena_base, grafo_relaciones, problemas_relaciones
+
+    if not banco.is_dir():
+        raise typer.BadParameter(f"no existe el directorio {banco}.", param_hint="--banco")
+    ejercicios = {ej.id: ej for _, ej in buscar_ejercicios(banco, recursivo=True)}
+    if ejercicio_id is not None and ejercicio_id not in ejercicios:
+        console.print(f"[red]No hay ningún ejercicio «{ejercicio_id}» en {banco}.[/red]")
+        raise typer.Exit(code=1)
+    grafo = grafo_relaciones(ejercicios.values())
+    ids = [ejercicio_id] if ejercicio_id else sorted(e for e in grafo if grafo[e])
+    problemas = [p for p in problemas_relaciones(ejercicios) if ejercicio_id is None or p.ejercicio == ejercicio_id]
+    por_ejercicio: Dict[str, Dict[str, Any]] = {
+        i: {"titulo": ejercicios[i].titulo, "base": cadena_base(i, ejercicios),
+            "relaciones": [v.como_dict() for v in grafo[i]]} for i in ids}
+    datos: Dict[str, Any] = {
+        "ejercicios": por_ejercicio,
+        "problemas": [{"ejercicio": p.ejercicio, "nivel": p.nivel, "regla": p.regla, "mensaje": p.mensaje} for p in problemas],
+    }
+    if as_json:
+        print(json.dumps(datos, ensure_ascii=False, indent=2))
+    else:
+        if not ids or not any(por_ejercicio[i]["relaciones"] for i in ids):
+            console.print("[dim]Sin relaciones declaradas.[/dim]")
+        for i in ids:
+            info = por_ejercicio[i]
+            console.print(f"[bold]{i}[/bold] — {info['titulo']}", markup=True, highlight=False)
+            if info["base"]:
+                console.print(f"  se construye sobre: {' → '.join(info['base'])}", markup=False)
+            for v in grafo[i]:
+                extra = f" ({', '.join(v.artefactos)})" if v.artefactos else ""
+                console.print(f"  {v.etiqueta}: {v.otro}{extra}", markup=False, style="dim" if v.inversa else None)
+        for p in problemas:
+            console.print(f"  {'✗' if p.nivel == 'error' else '!'} {p.ejercicio}: {p.mensaje}", markup=False,
+                          style="red" if p.nivel == "error" else "yellow")
+    if any(p.nivel == "error" for p in problemas):
+        raise typer.Exit(code=1)

@@ -61,7 +61,9 @@ def _extraer_firmas_de_codigo_c(codigo_c: str) -> Dict[str, FuncionSpec]:
 def verificar_firmas_ejercicio(ejercicio: Ejercicio) -> List[DiscrepanciaFirma]:
     """Verifica correspondencia de firmas entre las funciones declaradas en el ejercicio y la solución/starter."""
     discrepancias: List[DiscrepanciaFirma] = []
-    if not ejercicio.funciones:
+    # Las firmas de funciones libres son de C; en Java la API se revisa contra el contrato de tipos
+    # (`deckard.core.java.verificar_contrato`), nunca con el extractor de C.
+    if not ejercicio.funciones or ejercicio.lenguaje != "c":
         return discrepancias
 
     codigo_analizar = ejercicio.solucion_c or ejercicio.starter_code

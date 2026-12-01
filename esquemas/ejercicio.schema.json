@@ -82,6 +82,115 @@
       "title": "CasoTestFuncion",
       "type": "object"
     },
+    "ConstructorSpec": {
+      "additionalProperties": false,
+      "description": "Un constructor de una clase Java.",
+      "properties": {
+        "parametros": {
+          "default": "",
+          "title": "Parametros",
+          "type": "string"
+        },
+        "visibilidad": {
+          "default": "public",
+          "enum": [
+            "public",
+            "protected",
+            "package",
+            "private"
+          ],
+          "title": "Visibilidad",
+          "type": "string"
+        },
+        "throws": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Throws",
+          "type": "array"
+        },
+        "descripcion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Descripcion"
+        },
+        "pre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pre"
+        },
+        "post": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Post"
+        }
+      },
+      "title": "ConstructorSpec",
+      "type": "object"
+    },
+    "ContratoOOP": {
+      "additionalProperties": false,
+      "description": "Contrato de tipos de un ejercicio orientado a objetos (el equivalente Java de `funciones`).\n\n`reglas` son reglas de arquitectura que el lint revisa sobre la solución:\n- `dominio-sin-consola`: sólo las clases con `main` (o de `paquetes_consola`) usan `System.out`/`System.err`;\n- `excepciones-catedra`: las excepciones propias extienden las de cátedra (`excepciones_base`) y no se\n  lanzan `Exception`/`RuntimeException` genéricas;\n- `contratos-javadoc`: los métodos con `pre`/`post` documentan `@contract.pre` / `@contract.post`.",
+      "properties": {
+        "tipos": {
+          "items": {
+            "$ref": "#/$defs/TipoSpec"
+          },
+          "title": "Tipos",
+          "type": "array"
+        },
+        "reglas": {
+          "items": {
+            "enum": [
+              "dominio-sin-consola",
+              "excepciones-catedra",
+              "contratos-javadoc"
+            ],
+            "type": "string"
+          },
+          "title": "Reglas",
+          "type": "array"
+        },
+        "paquetes_consola": {
+          "description": "Paquetes donde se permite usar la consola (p. ej. `ar.unrn.app`).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Paquetes Consola",
+          "type": "array"
+        },
+        "excepciones_base": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Excepciones Base",
+          "type": "array"
+        }
+      },
+      "title": "ContratoOOP",
+      "type": "object"
+    },
     "CriterioRubrica": {
       "description": "Un criterio de la rúbrica y su peso en porcentaje.",
       "properties": {
@@ -171,6 +280,109 @@
       "title": "FuncionSpec",
       "type": "object"
     },
+    "MetodoSpec": {
+      "additionalProperties": false,
+      "description": "Firma de un método de un tipo Java, con su contrato (precondición y postcondición).",
+      "properties": {
+        "nombre": {
+          "pattern": "^[A-Za-z_$][\\w$]*$",
+          "title": "Nombre",
+          "type": "string"
+        },
+        "retorno": {
+          "default": "void",
+          "title": "Retorno",
+          "type": "string"
+        },
+        "parametros": {
+          "default": "",
+          "title": "Parametros",
+          "type": "string"
+        },
+        "visibilidad": {
+          "default": "public",
+          "enum": [
+            "public",
+            "protected",
+            "package",
+            "private"
+          ],
+          "title": "Visibilidad",
+          "type": "string"
+        },
+        "modificadores": {
+          "description": "static, abstract, default, final, synchronized…",
+          "items": {
+            "type": "string"
+          },
+          "title": "Modificadores",
+          "type": "array"
+        },
+        "genericos": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parámetros de tipo del método, p. ej. `<T extends Comparable<T>>`.",
+          "title": "Genericos"
+        },
+        "throws": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Throws",
+          "type": "array"
+        },
+        "descripcion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Descripcion"
+        },
+        "pre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Precondición: el Javadoc lleva `@contract.pre`.",
+          "title": "Pre"
+        },
+        "post": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Postcondición: el Javadoc lleva `@contract.post`.",
+          "title": "Post"
+        }
+      },
+      "required": [
+        "nombre"
+      ],
+      "title": "MetodoSpec",
+      "type": "object"
+    },
     "NivelBloom": {
       "description": "Taxonomía de Bloom recortada a la cátedra.",
       "enum": [
@@ -182,6 +394,69 @@
       ],
       "title": "NivelBloom",
       "type": "integer"
+    },
+    "RecursoAyuda": {
+      "additionalProperties": false,
+      "description": "Una página concreta de ayuda adicional: un archivo del ejercicio, una página del apunte o una URL.\n\n`ruta` es relativa a la carpeta del ejercicio (`documentacion/PATRONES.md`); en el sitio, un `.md`\nse publica como página y el resto como archivo descargable. `apunte` es una página del repositorio\ndel apunte (como en temas.yaml, con `#ancla` opcional).",
+      "properties": {
+        "titulo": {
+          "title": "Titulo",
+          "type": "string"
+        },
+        "ruta": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ruta"
+        },
+        "apunte": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Apunte"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "descripcion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Descripcion"
+        }
+      },
+      "required": [
+        "titulo"
+      ],
+      "title": "RecursoAyuda",
+      "type": "object"
     },
     "ReferenciasTeoria": {
       "description": "Dónde está la teoría del ejercicio: página del apunte, sección y bibliografía.",
@@ -219,6 +494,164 @@
         }
       },
       "title": "ReferenciasTeoria",
+      "type": "object"
+    },
+    "RelacionEjercicio": {
+      "additionalProperties": false,
+      "description": "Vínculo con otro enunciado del banco.\n\n- `amplia`: este trabajo extiende el código o el modelo del otro (el TP8 amplía el TP7);\n- `reutiliza`: usa artefactos del otro sin cambiarlos (`artefactos`: `ArregloDinamico<T>`…);\n- `anexo_de`: es la parte específica de una consigna general (el anexo de dominio de un TPI);\n- `requiere`: hay que haber resuelto el otro antes (más fuerte que `prerrequisitos`, que son temas);\n- `variante_de` / `alternativa_a`: otra versión de la misma consigna, o una opción equivalente.",
+      "properties": {
+        "tipo": {
+          "enum": [
+            "amplia",
+            "reutiliza",
+            "anexo_de",
+            "requiere",
+            "variante_de",
+            "alternativa_a"
+          ],
+          "title": "Tipo",
+          "type": "string"
+        },
+        "ejercicio": {
+          "description": "id del otro ejercicio.",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "title": "Ejercicio",
+          "type": "string"
+        },
+        "descripcion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Descripcion"
+        },
+        "artefactos": {
+          "description": "Clases, archivos o módulos que pasan de uno al otro.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Artefactos",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tipo",
+        "ejercicio"
+      ],
+      "title": "RelacionEjercicio",
+      "type": "object"
+    },
+    "TipoSpec": {
+      "additionalProperties": false,
+      "description": "Una clase, interfaz, enum o record que el ejercicio pide (o provee) con su API pública.",
+      "properties": {
+        "nombre": {
+          "pattern": "^[A-Za-z_$][\\w$]*$",
+          "title": "Nombre",
+          "type": "string"
+        },
+        "paquete": {
+          "default": "",
+          "title": "Paquete",
+          "type": "string"
+        },
+        "tipo": {
+          "default": "class",
+          "enum": [
+            "class",
+            "abstract class",
+            "interface",
+            "enum",
+            "record"
+          ],
+          "title": "Tipo",
+          "type": "string"
+        },
+        "genericos": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parámetros de tipo, p. ej. `<T>`.",
+          "title": "Genericos"
+        },
+        "extiende": {
+          "description": "Superclase (o superinterfaces de una interfaz).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Extiende",
+          "type": "array"
+        },
+        "implementa": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Implementa",
+          "type": "array"
+        },
+        "constructores": {
+          "items": {
+            "$ref": "#/$defs/ConstructorSpec"
+          },
+          "title": "Constructores",
+          "type": "array"
+        },
+        "metodos": {
+          "items": {
+            "$ref": "#/$defs/MetodoSpec"
+          },
+          "title": "Metodos",
+          "type": "array"
+        },
+        "constantes": {
+          "description": "Constantes de un enum.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Constantes",
+          "type": "array"
+        },
+        "componentes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Componentes de un record: `int x, int y`.",
+          "title": "Componentes"
+        },
+        "descripcion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Descripcion"
+        }
+      },
+      "required": [
+        "nombre"
+      ],
+      "title": "TipoSpec",
       "type": "object"
     }
   },
@@ -571,6 +1004,94 @@
       "description": "False deja el ejercicio en el banco pero fuera del sitio, los .ripkg y el catálogo (prototipos sin tests reales).",
       "title": "Publicar",
       "type": "boolean"
+    },
+    "cursada": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Año o cursada del ejercicio (faceta del catálogo).",
+      "title": "Cursada"
+    },
+    "relaciones": {
+      "description": "Vínculos con otros enunciados (amplia, reutiliza, anexo_de, requiere…).",
+      "items": {
+        "$ref": "#/$defs/RelacionEjercicio"
+      },
+      "title": "Relaciones",
+      "type": "array"
+    },
+    "ayuda": {
+      "description": "Páginas concretas de ayuda adicional (archivo del ejercicio, apunte o URL).",
+      "items": {
+        "$ref": "#/$defs/RecursoAyuda"
+      },
+      "title": "Ayuda",
+      "type": "array"
+    },
+    "lenguaje": {
+      "default": "c",
+      "description": "c (por omisión) o java.",
+      "enum": [
+        "c",
+        "java"
+      ],
+      "title": "Lenguaje",
+      "type": "string"
+    },
+    "toolchain": {
+      "anyOf": [
+        {
+          "enum": [
+            "gcc",
+            "javac",
+            "gradle",
+            "maven"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "gcc (C), javac, gradle o maven (Java); por omisión gcc o javac.",
+      "title": "Toolchain"
+    },
+    "version_jdk": {
+      "anyOf": [
+        {
+          "maximum": 99,
+          "minimum": 8,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Versión de Java (`--release`), p. ej. 21.",
+      "title": "Version Jdk"
+    },
+    "contrato": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ContratoOOP"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Tipos, métodos y reglas de arquitectura (ejercicios OOP)."
     }
   },
   "required": [

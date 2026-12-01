@@ -32,7 +32,7 @@ def _plantilla_md(template_str: str) -> jinja2.Template:
 
 def _publicable(ejercicio: Ejercicio) -> Ejercicio:
     """El ejercicio sin su solución si es `visibilidad_solucion: oculta`: no sale en ninguna exportación."""
-    return ejercicio if ejercicio.solucion_publicable else ejercicio.model_copy(update={"solucion_c": ""})
+    return ejercicio if ejercicio.solucion_publicable else ejercicio.model_copy(update={"solucion_c": "", "archivos_solucion": {}})
 
 
 def renderizar_ejercicio_md(

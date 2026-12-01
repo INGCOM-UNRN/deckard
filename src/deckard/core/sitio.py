@@ -81,9 +81,13 @@ class Temario:
     sitios: Dict[str, str] = field(default_factory=dict)        # apunte / enunciados → URL publicada
     reglas: Dict[str, Dict[str, str]] = field(default_factory=dict)  # regla de estilo → {apunte, cuando}
 
-    def reglas_de(self, codigo: str) -> List[str]:
-        """Las reglas de estilo cuyo patrón `cuando` aparece en el código (solución o cabecera)."""
-        return [r for r, info in self.reglas.items() if info.get("cuando") and re.search(info["cuando"], codigo)]
+    def reglas_de(self, codigo: str, lenguaje: str = "c") -> List[str]:
+        """Las reglas de estilo del lenguaje cuyo patrón `cuando` aparece en el código (solución o cabecera).
+
+        Una regla sin `lenguaje` es de C; las de Java declaran `lenguaje: java` (Checkstyle, PMD o regex).
+        """
+        return [r for r, info in self.reglas.items()
+                if (info.get("lenguaje") or "c") == lenguaje and info.get("cuando") and re.search(info["cuando"], codigo)]
 
     def titulo(self, tema: str) -> str:
         return self.titulos.get(tema) or tema.replace("_", " ").capitalize()
@@ -95,8 +99,8 @@ class Temario:
 def cargar_temario(ruta: Optional[Path]) -> Temario:
     """Lee temas.yaml: `temas: {slug: {titulo, requiere, apunte}}`, `unidades: [{id, titulo, temas}]`,
     `rutas`, `sitios: {apunte, enunciados}` (las URL publicadas, para enlazar entre los dos sitios) y
-    `reglas: {<regla>: {apunte, cuando}}` (normas de estilo que se señalan en los ejercicios cuyo código
-    coincide con la expresión regular `cuando`)."""
+    `reglas: {<regla>: {apunte, cuando, lenguaje}}` (normas de estilo que se señalan en los ejercicios
+    cuyo código coincide con la expresión regular `cuando`; `lenguaje` es `c` por omisión o `java`)."""
     if ruta is None or not ruta.is_file():
         return Temario()
     try:

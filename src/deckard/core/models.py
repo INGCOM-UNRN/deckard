@@ -95,6 +95,188 @@ class DiagramaSpec(BaseModel):
     contenido: Optional[str] = None         # Código o representación textual del diagrama
 
 
+
+# ---------------------------------------------------------------------------
+# Lenguajes y contratos OOP (Programación 2: Java)
+# ---------------------------------------------------------------------------
+
+Lenguaje = Literal["c", "java"]
+Toolchain = Literal["gcc", "javac", "gradle", "maven"]
+TipoDeclaracion = Literal["class", "abstract class", "interface", "enum", "record"]
+Visibilidad = Literal["public", "protected", "package", "private"]
+ReglaArquitectura = Literal["dominio-sin-consola", "excepciones-catedra", "contratos-javadoc"]
+
+LENGUAJES: Dict[str, Dict[str, str]] = {
+    "c": {"nombre": "C", "lexer": "c", "extension": ".c", "toolchain": "gcc"},
+    "java": {"nombre": "Java", "lexer": "java", "extension": ".java", "toolchain": "javac"},
+}
+TOOLCHAINS_POR_LENGUAJE: Dict[str, tuple] = {"c": ("gcc",), "java": ("javac", "gradle", "maven")}
+
+
+def _visibilidad_java(v: str) -> str:
+    return "" if v == "package" else f"{v} "
+
+
+class MetodoSpec(BaseModel):
+    """Firma de un método de un tipo Java, con su contrato (precondición y postcondición)."""
+
+    model_config = ConfigDict(validate_assignment=True, extra="forbid")
+
+    nombre: str = Field(..., pattern=r"^[A-Za-z_$][\w$]*$")
+    retorno: str = "void"
+    parametros: str = ""
+    visibilidad: Visibilidad = "public"
+    modificadores: List[str] = Field(default_factory=list, description="static, abstract, default, final, synchronized…")
+    genericos: Optional[str] = Field(default=None, description="Parámetros de tipo del método, p. ej. `<T extends Comparable<T>>`.")
+    throws: List[str] = Field(default_factory=list)
+    descripcion: Optional[str] = None
+    pre: Optional[str] = Field(default=None, description="Precondición: el Javadoc lleva `@contract.pre`.")
+    post: Optional[str] = Field(default=None, description="Postcondición: el Javadoc lleva `@contract.post`.")
+
+    @property
+    def firma(self) -> str:
+        mods = "".join(f"{m} " for m in self.modificadores)
+        gen = f"{self.genericos} " if self.genericos else ""
+        throws = f" throws {', '.join(self.throws)}" if self.throws else ""
+        return f"{_visibilidad_java(self.visibilidad)}{mods}{gen}{self.retorno} {self.nombre}({self.parametros}){throws}"
+
+
+class ConstructorSpec(BaseModel):
+    """Un constructor de una clase Java."""
+
+    model_config = ConfigDict(validate_assignment=True, extra="forbid")
+
+    parametros: str = ""
+    visibilidad: Visibilidad = "public"
+    throws: List[str] = Field(default_factory=list)
+    descripcion: Optional[str] = None
+    pre: Optional[str] = None
+    post: Optional[str] = None
+
+
+class TipoSpec(BaseModel):
+    """Una clase, interfaz, enum o record que el ejercicio pide (o provee) con su API pública."""
+
+    model_config = ConfigDict(validate_assignment=True, extra="forbid")
+
+    nombre: str = Field(..., pattern=r"^[A-Za-z_$][\w$]*$")
+    paquete: str = ""
+    tipo: TipoDeclaracion = "class"
+    genericos: Optional[str] = Field(default=None, description="Parámetros de tipo, p. ej. `<T>`.")
+    extiende: List[str] = Field(default_factory=list, description="Superclase (o superinterfaces de una interfaz).")
+    implementa: List[str] = Field(default_factory=list)
+    constructores: List[ConstructorSpec] = Field(default_factory=list)
+    metodos: List[MetodoSpec] = Field(default_factory=list)
+    constantes: List[str] = Field(default_factory=list, description="Constantes de un enum.")
+    componentes: Optional[str] = Field(default=None, description="Componentes de un record: `int x, int y`.")
+    descripcion: Optional[str] = None
+
+    @field_validator("extiende", "implementa", mode="before")
+    @classmethod
+    def _lista(cls, v):
+        return [v] if isinstance(v, str) else v
+
+    @property
+    def nombre_completo(self) -> str:
+        return f"{self.paquete}.{self.nombre}" if self.paquete else self.nombre
+
+    @property
+    def ruta(self) -> str:
+        """Archivo fuente donde vive el tipo: `ar/unrn/Cuenta.java`."""
+        return "/".join([*filter(None, self.paquete.split(".")), f"{self.nombre}.java"])
+
+    @property
+    def declaracion(self) -> str:
+        gen = self.genericos or ""
+        comp = f"({self.componentes or ''})" if self.tipo == "record" else ""
+        partes = [f"public {self.tipo} {self.nombre}{gen}{comp}"]
+        if self.extiende:
+            partes.append("extends " + ", ".join(self.extiende))
+        if self.implementa:
+            partes.append("implements " + ", ".join(self.implementa))
+        return " ".join(partes)
+
+
+class ContratoOOP(BaseModel):
+    """Contrato de tipos de un ejercicio orientado a objetos (el equivalente Java de `funciones`).
+
+    `reglas` son reglas de arquitectura que el lint revisa sobre la solución:
+    - `dominio-sin-consola`: sólo las clases con `main` (o de `paquetes_consola`) usan `System.out`/`System.err`;
+    - `excepciones-catedra`: las excepciones propias extienden las de cátedra (`excepciones_base`) y no se
+      lanzan `Exception`/`RuntimeException` genéricas;
+    - `contratos-javadoc`: los métodos con `pre`/`post` documentan `@contract.pre` / `@contract.post`.
+    """
+
+    model_config = ConfigDict(validate_assignment=True, extra="forbid")
+
+    tipos: List[TipoSpec] = Field(default_factory=list)
+    reglas: List[ReglaArquitectura] = Field(default_factory=list)
+    paquetes_consola: List[str] = Field(default_factory=list, description="Paquetes donde se permite usar la consola (p. ej. `ar.unrn.app`).")
+    excepciones_base: List[str] = Field(default_factory=lambda: ["UNRNException", "UNRNRuntimeException"])
+
+
+
+# ---------------------------------------------------------------------------
+# Relaciones entre enunciados y ayuda adicional
+# ---------------------------------------------------------------------------
+
+TipoRelacion = Literal["amplia", "reutiliza", "anexo_de", "requiere", "variante_de", "alternativa_a"]
+
+# tipo → (cómo se lee desde el ejercicio, cómo se lee desde el otro extremo)
+RELACIONES: Dict[str, tuple] = {
+    "amplia": ("Amplía", "Lo amplía"),
+    "reutiliza": ("Reutiliza", "Lo reutiliza"),
+    "anexo_de": ("Anexo de", "Anexos"),
+    "requiere": ("Requiere", "Lo requiere"),
+    "variante_de": ("Variante de", "Variantes"),
+    "alternativa_a": ("Alternativa a", "Alternativa a"),
+}
+
+
+class RelacionEjercicio(BaseModel):
+    """Vínculo con otro enunciado del banco.
+
+    - `amplia`: este trabajo extiende el código o el modelo del otro (el TP8 amplía el TP7);
+    - `reutiliza`: usa artefactos del otro sin cambiarlos (`artefactos`: `ArregloDinamico<T>`…);
+    - `anexo_de`: es la parte específica de una consigna general (el anexo de dominio de un TPI);
+    - `requiere`: hay que haber resuelto el otro antes (más fuerte que `prerrequisitos`, que son temas);
+    - `variante_de` / `alternativa_a`: otra versión de la misma consigna, o una opción equivalente.
+    """
+
+    model_config = ConfigDict(validate_assignment=True, extra="forbid")
+
+    tipo: TipoRelacion
+    ejercicio: str = Field(..., pattern=r"^[a-z0-9][a-z0-9_-]*$", description="id del otro ejercicio.")
+    descripcion: Optional[str] = None
+    artefactos: List[str] = Field(default_factory=list, description="Clases, archivos o módulos que pasan de uno al otro.")
+
+
+class RecursoAyuda(BaseModel):
+    """Una página concreta de ayuda adicional: un archivo del ejercicio, una página del apunte o una URL.
+
+    `ruta` es relativa a la carpeta del ejercicio (`documentacion/PATRONES.md`); en el sitio, un `.md`
+    se publica como página y el resto como archivo descargable. `apunte` es una página del repositorio
+    del apunte (como en temas.yaml, con `#ancla` opcional).
+    """
+
+    model_config = ConfigDict(validate_assignment=True, extra="forbid")
+
+    titulo: str
+    ruta: Optional[str] = None
+    apunte: Optional[str] = None
+    url: Optional[str] = None
+    descripcion: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _un_destino(self) -> "RecursoAyuda":
+        destinos = [d for d in (self.ruta, self.apunte, self.url) if d]
+        if len(destinos) != 1:
+            raise ValueError(f"la ayuda «{self.titulo}» tiene que tener exactamente uno de ruta, apunte o url")
+        if self.ruta and (self.ruta.startswith("/") or ".." in Path(self.ruta.partition("#")[0]).parts):
+            raise ValueError(f"la ruta de ayuda «{self.ruta}» tiene que estar dentro de la carpeta del ejercicio")
+        return self
+
+
 class Ejercicio(BaseModel):
     """Un ejercicio práctico versionado como unidad atómica de cátedra."""
 
@@ -140,9 +322,66 @@ class Ejercicio(BaseModel):
     referencias_teoria: Optional[ReferenciasTeoria] = None
     visibilidad_solucion: Optional[VisibilidadSolucion] = Field(default=None, description="publica, desplegable (por omisión), protegida u oculta (la solución nunca se exporta).")
     publicar: bool = Field(default=True, description="False deja el ejercicio en el banco pero fuera del sitio, los .ripkg y el catálogo (prototipos sin tests reales).")
+    cursada: Optional[int | str] = Field(default=None, description="Año o cursada del ejercicio (faceta del catálogo).")
+    relaciones: List[RelacionEjercicio] = Field(default_factory=list, description="Vínculos con otros enunciados (amplia, reutiliza, anexo_de, requiere…).")
+    ayuda: List[RecursoAyuda] = Field(default_factory=list, description="Páginas concretas de ayuda adicional (archivo del ejercicio, apunte o URL).")
+
+    # Lenguaje y toolchain (Programación 2: Java). Sin `lenguaje`, el cargador lo infiere de los
+    # archivos (`.java` en solucion/, starter/ o tests/) y si no hay, es C.
+    lenguaje: Lenguaje = Field(default="c", description="c (por omisión) o java.")
+    toolchain: Optional[Toolchain] = Field(default=None, description="gcc (C), javac, gradle o maven (Java); por omisión gcc o javac.")
+    version_jdk: Optional[int] = Field(default=None, ge=8, le=99, description="Versión de Java (`--release`), p. ej. 21.")
+    contrato: Optional[ContratoOOP] = Field(default=None, description="Tipos, métodos y reglas de arquitectura (ejercicios OOP).")
+
     # Cabecera <id>.h del banco: la carga `bank.cargar_ejercicio`; no va al ejercicio.yaml.
     header_c: str = Field(default="", exclude=True)
     header_name: str = Field(default="", exclude=True)
+    # Árboles de archivos del ejercicio ({ruta relativa: texto}), los carga `bank.cargar_ejercicio`
+    # desde solucion/, starter/ y tests/ (fuentes Java); no van al ejercicio.yaml.
+    archivos_solucion: Dict[str, str] = Field(default_factory=dict, exclude=True)
+    archivos_starter: Dict[str, str] = Field(default_factory=dict, exclude=True)
+    archivos_tests: Dict[str, str] = Field(default_factory=dict, exclude=True)
+
+    @model_validator(mode="after")
+    def _toolchain_del_lenguaje(self) -> "Ejercicio":
+        if self.toolchain is not None and self.toolchain not in TOOLCHAINS_POR_LENGUAJE[self.lenguaje]:
+            raise ValueError(f"toolchain {self.toolchain!r} no corresponde a lenguaje {self.lenguaje!r} "
+                             f"(opciones: {', '.join(TOOLCHAINS_POR_LENGUAJE[self.lenguaje])})")
+        return self
+
+    @property
+    def es_java(self) -> bool:
+        return self.lenguaje == "java"
+
+    @property
+    def herramienta(self) -> str:
+        """El toolchain efectivo: el declarado o el del lenguaje (gcc / javac)."""
+        return self.toolchain or LENGUAJES[self.lenguaje]["toolchain"]
+
+    @property
+    def lenguaje_nombre(self) -> str:
+        return LENGUAJES[self.lenguaje]["nombre"]
+
+    @property
+    def lexer(self) -> str:
+        return LENGUAJES[self.lenguaje]["lexer"]
+
+    @property
+    def tiene_solucion(self) -> bool:
+        return bool((self.solucion_c or "").strip()) or any(
+            r.endswith(LENGUAJES[self.lenguaje]["extension"]) for r in self.archivos_solucion)
+
+    @property
+    def codigo_solucion(self) -> str:
+        """Todo el código de la solución en un texto (para reglas por regex): solucion.c o los archivos de solucion/."""
+        if (self.solucion_c or "").strip():
+            return self.solucion_c
+        return "\n".join(self.archivos_solucion[r] for r in sorted(self.archivos_solucion))
+
+    @property
+    def pruebas_java(self) -> List[str]:
+        """Las suites JUnit del ejercicio (`*Test.java`)."""
+        return sorted(r for r in self.archivos_tests if r.endswith("Test.java") or r.endswith("Tests.java"))
 
     @property
     def nivel(self) -> NivelBloom:
@@ -306,7 +545,7 @@ class Ejercicio(BaseModel):
             datos.pop("benchmarks", None)
         if not self.rubrica:
             datos.pop("rubrica", None)
-        for vacio in ("prerrequisitos", "correquisitos", "siguiente_recomendado"):
+        for vacio in ("prerrequisitos", "correquisitos", "siguiente_recomendado", "relaciones", "ayuda"):
             if not datos.get(vacio):
                 datos.pop(vacio, None)
         if datos.get("referencias_teoria") is not None and not datos["referencias_teoria"].get("bibliografia"):
@@ -317,6 +556,8 @@ class Ejercicio(BaseModel):
             datos.pop("archivos_prueba", None)
         if self.publicar:
             datos.pop("publicar", None)
+        if self.lenguaje == "c":
+            datos.pop("lenguaje", None)
         return datos
 
 

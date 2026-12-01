@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from rich.console import Console
 from rich.table import Table
@@ -58,6 +58,10 @@ def chequear_herramienta(comando: str, args_version: str = "--version") -> Dict[
 
 HERRAMIENTAS = [
     ("gcc", "Compilador GNU C (necesario para verificar ejercicios)", True, "sudo apt install build-essential"),
+    ("javac", "Compilador Java (verificar ejercicios Java y compilar sus starters)", False, "sdk install java 21-tem (SDKMAN) o sudo apt install openjdk-21-jdk"),
+    ("java", "Máquina virtual Java (correr las suites JUnit)", False, "sdk install java 21-tem (SDKMAN) o sudo apt install openjdk-21-jdk"),
+    ("gradle", "Gradle (ejercicios Java con toolchain: gradle)", False, "sdk install gradle"),
+    ("mvn", "Maven (ejercicios Java con toolchain: maven)", False, "sdk install maven"),
     ("typst", "Compilador Typst para PDFs de alta calidad", False, "cargo install typst-cli o descargar de github.com/typst/typst"),
     ("daedalus", "Compilador pedagógico con explicaciones en español", False, "uv tool install git+https://github.com/INGCOM-UNRN-P1/daedalus"),
     ("ripley", "Linter pedagógico de cátedra", False, "uv tool install git+https://github.com/INGCOM-UNRN-P1/ripley"),
@@ -65,11 +69,47 @@ HERRAMIENTAS = [
 ]
 
 
-def diagnosticar() -> List[Dict[str, Any]]:
-    """Estado de cada herramienta externa (sin imprimir nada)."""
+# Lo que exige cada lenguaje/toolchain del banco (el resto queda opcional).
+REQUERIDAS_POR_LENGUAJE: Dict[str, Set[str]] = {"c": {"gcc"}, "java": {"javac", "java"}}
+REQUERIDAS_POR_TOOLCHAIN: Dict[str, Set[str]] = {"gradle": {"gradle"}, "maven": {"mvn"}}
+
+
+def perfil_banco(banco: Optional[Path]) -> Tuple[Set[str], Set[str]]:
+    """(lenguajes, toolchains) de los ejercicios del banco; sin banco, C (lo de siempre)."""
+    if banco is None or not banco.is_dir():
+        return {"c"}, set()
+    from deckard.core.bank import buscar_ejercicios
+
+    ejercicios = [ej for _, ej in buscar_ejercicios(banco, recursivo=True)]
+    if not ejercicios:
+        return {"c"}, set()
+    return {ej.lenguaje for ej in ejercicios}, {ej.herramienta for ej in ejercicios}
+
+
+def requeridas(lenguajes: Set[str], toolchains: Set[str]) -> Set[str]:
+    out: Set[str] = set()
+    for lenguaje in lenguajes:
+        out |= REQUERIDAS_POR_LENGUAJE.get(lenguaje, set())
+    for tc in toolchains:
+        out |= REQUERIDAS_POR_TOOLCHAIN.get(tc, set())
+    return out
+
+
+def diagnosticar(banco: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Estado de cada herramienta externa (sin imprimir nada).
+
+    Lo requerido sale de los lenguajes del banco: gcc para C; javac y java para Java (y gradle o mvn
+    si algún ejercicio los declara). Un banco sólo Java no exige gcc.
+    """
+    lenguajes, toolchains = perfil_banco(banco)
+    exigidas = requeridas(lenguajes, toolchains)
     chequeos = []
-    for cmd, desc, obligatorio, fix in HERRAMIENTAS:
-        info = chequear_herramienta(cmd)
+    for cmd, desc, _obligatorio, fix in HERRAMIENTAS:
+        obligatorio = cmd in exigidas
+        if cmd == "java":
+            info = chequear_herramienta(cmd, "-version")
+        else:
+            info = chequear_herramienta(cmd)
         chequeos.append({
             "nombre": cmd,
             "requerido": obligatorio,
@@ -78,6 +118,8 @@ def diagnosticar() -> List[Dict[str, Any]]:
             "proposito": desc,
             "sugerencia": "" if info["disponible"] else fix,
         })
+    if "java" in lenguajes:
+        chequeos.append(chequeo_junit())
     # Proveedor de IA de `deckard improve` (opcional): el mismo diagnóstico que el resto del ecosistema.
     from dataclasses import asdict
 
@@ -90,6 +132,21 @@ def diagnosticar() -> List[Dict[str, Any]]:
         chequeos.append({"nombre": "ia", "requerido": False, "ok": False, "detalle": str(exc),
                          "proposito": "deckard improve", "sugerencia": f"Revisá {ia.ruta_configuracion()}"})
     return chequeos
+
+
+def chequeo_junit() -> Dict[str, Any]:
+    """El jar de JUnit Platform Console, para correr las suites con javac (sin Gradle)."""
+    from deckard.core.java import ENV_JUNIT_JAR, JUNIT_PLATFORM_VERSION, buscar_junit_jar
+
+    jar = buscar_junit_jar()
+    url = ("https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/"
+           f"{JUNIT_PLATFORM_VERSION}/junit-platform-console-standalone-{JUNIT_PLATFORM_VERSION}.jar")
+    return {
+        "nombre": "junit-console", "requerido": False, "ok": jar is not None,
+        "detalle": str(jar) if jar else "No encontrado",
+        "proposito": "Correr suites JUnit con javac (sin Gradle ni Maven)",
+        "sugerencia": "" if jar else f"descargarlo en ~/.cache/deckard/ ({url}) o definir {ENV_JUNIT_JAR}",
+    }
 
 
 def informe_json(chequeos: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -105,7 +162,7 @@ def informe_json(chequeos: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def ejecutar_diagnostico_doctor(console: Optional[Console] = None) -> bool:
+def ejecutar_diagnostico_doctor(console: Optional[Console] = None, banco: Optional[Path] = None) -> bool:
     """Ejecuta y muestra el diagnóstico integral de herramientas requeridas y opcionales."""
     cons = console or Console()
     tabla = Table(title="🏥 Diagnóstico del Entorno de Deckard (doctor)", border_style="cyan")
@@ -115,7 +172,7 @@ def ejecutar_diagnostico_doctor(console: Optional[Console] = None) -> bool:
     tabla.add_column("Propósito / Acción sugerida", style="yellow")
 
     todo_ok = True
-    for chequeo in diagnosticar():
+    for chequeo in diagnosticar(banco):
         if chequeo["ok"]:
             estado = "[bold green]✓ OK[/bold green]"
             detalles = chequeo["detalle"]

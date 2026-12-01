@@ -17,6 +17,7 @@ from deckard.core.cubrir import funciones_de_relleno
 from deckard.core.bank import ARCHIVO_EJERCICIO, cargar_ejercicio
 from deckard.core.diagramas_sitio import svgs_faltantes
 from deckard.core.models import Ejercicio
+from deckard.core.relaciones import problemas_ayuda, problemas_relaciones
 from deckard.core.signature_checker import verificar_firmas_ejercicio
 
 ERROR = "error"
@@ -32,10 +33,18 @@ REGLAS: Dict[str, str] = {
     "tema-desconocido": "el tema no está en temas.yaml",
     "dep-desconocida": "una etiqueta dep:<tema> no es un tema de temas.yaml",
     "falta-enunciado": "un ejercicio publicable sin enunciado",
-    "falta-solucion": "un ejercicio publicable sin solución de la cátedra",
+    "falta-solucion": "un ejercicio publicable sin solución de la cátedra (solucion.c o .java en solucion/)",
     "solucion-relleno": "la solución trae una función de relleno, sin relación con la consigna",
     "firmas": "una función declarada falta en la solución o tiene otro tipo de retorno",
-    "sin-pruebas": "un ejercicio publicable sin casos de prueba (tests/*.in ni tests_funciones)",
+    "contrato": "Java: un tipo, método, constructor o herencia del contrato no está en la solución/starter",
+    "arquitectura": "Java: la solución no cumple una regla de arquitectura del contrato (consola, excepciones, Javadoc)",
+    "sin-pruebas": "un ejercicio publicable sin casos de prueba (tests/*.in, tests_funciones o *Test.java)",
+    "relacion-desconocida": "una relación apunta a un ejercicio que no está en el banco (o a sí mismo)",
+    "relacion-ciclo": "relaciones amplia/anexo_de/requiere/variante_de en ciclo",
+    "relacion-no-publicada": "una relación de un ejercicio publicado apunta a uno con publicar: false",
+    "relacion-repetida": "la misma relación declarada dos veces",
+    "ayuda-faltante": "una ayuda declarada (o un archivo que menciona la consigna) no está en el ejercicio",
+    "ayuda-apunte": "una ayuda apunta a una página del apunte que no existe o no está en su TOC",
     "solucion": "con --verificar-soluciones, ripley check rechaza la solución de la cátedra",
     "guia-faltante": "una guía cita un ejercicio que no está en el banco",
     "guia-no-publicado": "una guía cita un ejercicio con publicar: false",
@@ -107,17 +116,27 @@ def _revisar_ejercicio(ej: Ejercicio, dir_ej: Path, banco: Path, temas: Optional
     if ej.publicar:
         if not (ej.enunciado_md or "").strip():
             h(ERROR, "falta-enunciado", "se publica pero no tiene enunciado")
-        if not (ej.solucion_c or "").strip():
-            h(AVISO, "falta-solucion", "se publica sin solución de la cátedra")
-        relleno = funciones_de_relleno(ej.solucion_c or "")
-        if relleno:
-            h(AVISO, "solucion-relleno", f"{', '.join(sorted(relleno))} no resuelve la consigna: "
-              "no sirve de referencia para generar casos")
-        for d in verificar_firmas_ejercicio(ej):
-            h(ERROR, "firmas", d.detalle)
+        if not ej.tiene_solucion:
+            donde_sol = "en solucion/" if ej.es_java else "(solucion.c)"
+            h(AVISO, "falta-solucion", f"se publica sin solución de la cátedra {donde_sol}")
+        if not ej.es_java:
+            relleno = funciones_de_relleno(ej.solucion_c or "")
+            if relleno:
+                h(AVISO, "solucion-relleno", f"{', '.join(sorted(relleno))} no resuelve la consigna: "
+                  "no sirve de referencia para generar casos")
+            for d in verificar_firmas_ejercicio(ej):
+                h(ERROR, "firmas", d.detalle)
+        else:
+            from deckard.core.java import discrepancias_ejercicio
+
+            for dj in discrepancias_ejercicio(ej):
+                h(ERROR, "arquitectura" if dj.tipo == "ARQUITECTURA" else "contrato", dj.detalle)
         pruebas = dir_ej / "tests"
-        if not (pruebas.is_dir() and any(pruebas.rglob("*.in"))) and not ej.tests_funciones:
+        con_casos = (pruebas.is_dir() and any(pruebas.rglob("*.in"))) or bool(ej.tests_funciones) or bool(ej.pruebas_java)
+        if not con_casos:
             h(AVISO, "sin-pruebas", "se publica sin casos de prueba")
+        for pa in problemas_ayuda(ej, dir_ej, banco):
+            h(ERROR if pa.nivel == "error" else AVISO, pa.regla, pa.mensaje)
         faltan = svgs_faltantes(ej.enunciado_md or "", dir_ej)
         if faltan:
             h(ERROR, "diagrama-sin-svg", f"{len(faltan)} bloque(s) ```estructura sin su SVG en diagramas/ "
@@ -151,6 +170,7 @@ def revisar_banco(
     publicables: List[EjercicioSitio] = []
     vistos: set[Path] = set()
     no_cargan: set[str] = set()  # carpetas de ejercicios cuyo YAML no carga (las guías los citan por id)
+    todos: Dict[str, Ejercicio] = {}
     revisados = 0
 
     for meta in sorted(banco.rglob(ARCHIVO_EJERCICIO)):
@@ -173,6 +193,7 @@ def revisar_banco(
             continue
         por_id[ej.id] = dir_ej
         publicados[ej.id] = ej.publicar
+        todos[ej.id] = ej
         if ej.publicar:
             publicables.append(EjercicioSitio(dir=dir_ej, ejercicio=ej, pagina=f"consignas/{ej.tema}/{ej.id}.md", ripkg=""))
         if patron is not None and patron not in ej.id:
@@ -185,6 +206,29 @@ def revisar_banco(
             resultado = verificar_ejercicio(dir_ej, ruta_ripley=ruta_ripley)
             if not resultado.ok:
                 hallazgos.append(Hallazgo(ERROR, "solucion", rel, resultado.detalle[:300]))
+
+    # Relaciones entre enunciados (necesitan todo el banco; con patrón, sólo las del ejercicio).
+    for pr in problemas_relaciones(todos, no_cargan):
+        if patron is None or patron in pr.ejercicio:
+            donde_rel = por_id[pr.ejercicio].relative_to(banco).as_posix() if pr.ejercicio in por_id else pr.ejercicio
+            hallazgos.append(Hallazgo(ERROR if pr.nivel == "error" else AVISO, pr.regla, donde_rel, pr.mensaje))
+
+    # Ayuda en el apunte: la página citada tiene que existir y estar en su TOC.
+    if dir_apunte is not None:
+        myst_ayuda = dir_apunte / "myst.yml"
+        toc_ayuda = set(archivos_del_toc(myst_ayuda)) if myst_ayuda.is_file() else None
+        for eid, ej_a in sorted(todos.items()):
+            if patron is not None and patron not in eid:
+                continue
+            for a in ej_a.ayuda:
+                if not a.apunte:
+                    continue
+                pagina = a.apunte.partition("#")[0]
+                donde_a = por_id[eid].relative_to(banco).as_posix()
+                if not (dir_apunte / pagina).is_file():
+                    hallazgos.append(Hallazgo(ERROR, "ayuda-apunte", donde_a, f"la ayuda «{a.titulo}» cita {pagina}, que no existe en el apunte"))
+                elif toc_ayuda is not None and pagina not in toc_ayuda:
+                    hallazgos.append(Hallazgo(ERROR, "ayuda-apunte", donde_a, f"la ayuda «{a.titulo}» cita {pagina}, que no está en el TOC del apunte"))
 
     if patron is not None:
         return ResultadoLint(revisados, hallazgos)

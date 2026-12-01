@@ -34,6 +34,11 @@ DEFAULT_CHECKS = [
     "style.allman",
 ]
 
+# Java (Programación 2): checks de compilación, JUnit, estilo (Checkstyle/PMD, si el starter trae su
+# config/) y pruebas de arquitectura (si el contrato declara reglas).
+JAVA_CHECKS_BASE = ["compiler.warnings", "dynamic.junit"]
+JAVA_FLAGS_JAVAC = ["-Xlint:all", "-encoding", "UTF-8"]
+
 DEFAULT_COMPILER_FLAGS = [
     "-std=c11",
     "-Wall",
@@ -96,6 +101,7 @@ def build_manifest(
     payload_files: Dict[str, bytes],
     makefile_cfg: Optional[dict] = None,
     tipo_entrega: str = "archivos_individuales",
+    toolchain: Optional[dict] = None,
 ) -> dict:
     """Construye el manifiesto con los metadatos y hashes de integridad SHA-256."""
     manifest = {
@@ -118,6 +124,8 @@ def build_manifest(
     }
     if makefile_cfg:
         manifest["makefile"] = dict(makefile_cfg)
+    if toolchain:
+        manifest["toolchain"] = dict(toolchain)
     return manifest
 
 
@@ -192,37 +200,23 @@ def empaquetar_ejercicio(
         raise PackError(f"Directorio de ejercicio inexistente: {dir_ejercicio}")
 
     ejercicio = cargar_ejercicio(dir_ejercicio)
-    flags = compiler_flags or DEFAULT_COMPILER_FLAGS
-    checks = enabled_checks or DEFAULT_CHECKS
+    if ejercicio.es_java:
+        payload, checks_java, toolchain = _payload_java(ejercicio, dir_ejercicio, include_hidden)
+        checks = enabled_checks or checks_java
+        herramienta = ejercicio.herramienta
+        flags = compiler_flags or ((["--release", str(ejercicio.version_jdk)] if ejercicio.version_jdk else [])
+                                   + JAVA_FLAGS_JAVAC if herramienta == "javac" else [])
+    else:
+        payload, toolchain = _payload_c(ejercicio, dir_ejercicio, include_hidden), None
+        checks = enabled_checks or DEFAULT_CHECKS
+        herramienta = "gcc"
+        flags = compiler_flags or DEFAULT_COMPILER_FLAGS
 
-    payload: Dict[str, bytes] = {}
+    # Ayuda adicional del ejercicio (documentacion/PATRONES.md…): va en ayuda/ con la misma ruta.
+    from deckard.core.relaciones import ayudas_locales
 
-    # 1. Enunciado
-    if ejercicio.enunciado_md:
-        payload["enunciado.md"] = ejercicio.enunciado_md.encode("utf-8")
-        payload["README.md"] = ejercicio.enunciado_md.encode("utf-8")
-
-    # 2. Pistas progresivas si existen
-    if ejercicio.pistas:
-        texto_pistas = "\n".join(f"{i}. {p}" for i, p in enumerate(ejercicio.pistas, 1))
-        payload["pistas.txt"] = texto_pistas.encode("utf-8")
-
-    # 3. Cabecera C si existen funciones declaradas
-    if ejercicio.funciones:
-        header_content = ejercicio.generar_cabecera_c().encode("utf-8")
-        payload[f"{ejercicio.id}.h"] = header_content
-        payload["ejercicio.h"] = header_content
-
-    # 4. Testcases y recursos (filtrando ocultos según parámetro)
-    tests_dir = dir_ejercicio / "tests"
-    if tests_dir.is_dir():
-        for f in sorted(tests_dir.rglob("*")):
-            if f.is_file():
-                rel_parts = f.relative_to(tests_dir).parts
-                if not include_hidden and ("hidden" in rel_parts or "ocultos" in rel_parts):
-                    continue
-                rel_name = str(f.relative_to(tests_dir))
-                payload[rel_name] = f.read_bytes()
+    for rel, archivo in ayudas_locales(ejercicio, dir_ejercicio):
+        payload[f"ayuda/{rel}"] = archivo.read_bytes()
 
     # 5. Benchmarks de rendimiento si existen
     benchmarks_dir = dir_ejercicio / "benchmarks"
@@ -236,13 +230,15 @@ def empaquetar_ejercicio(
     manifest = build_manifest(
         practica_slug=ejercicio.id,
         enabled_check_ids=checks,
-        compiler_executable="gcc",
+        compiler_executable=herramienta,
         compiler_flags=flags,
         payload_files=payload,
         tipo_entrega=ejercicio.tipo_entrega,
+        toolchain=toolchain,
     )
     if not include_hidden:
         manifest["meta"]["stripped_hidden"] = True
+    tests_dir = dir_ejercicio / "tests"
 
     destino = out_path or (dir_ejercicio.parent / f"{ejercicio.id}.ripkg")
     write_bundle(destino, manifest, payload, sign_key=sign_key)
@@ -250,7 +246,7 @@ def empaquetar_ejercicio(
     starter_path: Optional[Path] = None
     if generar_starter:
         s_dir = starter_out_dir or (destino.parent / f"starter_{ejercicio.id}")
-        starter_path = exportar_starter_repo(ejercicio, s_dir, tests_dir if tests_dir.is_dir() else None)
+        starter_path = exportar_starter_repo(dir_ejercicio, s_dir, tests_dir if tests_dir.is_dir() else None)
 
     return ResultadoEmpaquetado(
         output_path=destino,
@@ -259,6 +255,66 @@ def empaquetar_ejercicio(
         firmado=bool(sign_key),
         starter_path=starter_path,
     )
+
+
+def _payload_comun(ejercicio: Ejercicio) -> Dict[str, bytes]:
+    payload: Dict[str, bytes] = {}
+    if ejercicio.enunciado_md:
+        payload["enunciado.md"] = ejercicio.enunciado_md.encode("utf-8")
+        payload["README.md"] = ejercicio.enunciado_md.encode("utf-8")
+    if ejercicio.pistas:
+        texto_pistas = "\n".join(f"{i}. {p}" for i, p in enumerate(ejercicio.pistas, 1))
+        payload["pistas.txt"] = texto_pistas.encode("utf-8")
+    return payload
+
+
+def _payload_c(ejercicio: Ejercicio, dir_ejercicio: Path, include_hidden: bool) -> Dict[str, bytes]:
+    """Enunciado, pistas, la cabecera <id>.h y los casos de tests/ (sin los ocultos si se pide)."""
+    payload = _payload_comun(ejercicio)
+    if ejercicio.funciones:
+        header_content = ejercicio.generar_cabecera_c().encode("utf-8")
+        payload[f"{ejercicio.id}.h"] = header_content
+        payload["ejercicio.h"] = header_content
+    tests_dir = dir_ejercicio / "tests"
+    if tests_dir.is_dir():
+        for f in sorted(tests_dir.rglob("*")):
+            if f.is_file():
+                rel_parts = f.relative_to(tests_dir).parts
+                if not include_hidden and ("hidden" in rel_parts or "ocultos" in rel_parts):
+                    continue
+                payload[str(f.relative_to(tests_dir))] = f.read_bytes()
+    return payload
+
+
+def _payload_java(ejercicio: Ejercicio, dir_ejercicio: Path, include_hidden: bool) -> tuple:
+    """Enunciado, pistas y el proyecto del alumno: `src/main/java` del starter, `src/test/java` y
+    `src/test/resources` de tests/, y los archivos de build y `config/` (nunca la solución)."""
+    from deckard.core.java import JDK_POR_OMISION, armar_proyecto
+
+    payload = _payload_comun(ejercicio)
+    proyecto = armar_proyecto(dir_ejercicio, ejercicio, con_solucion=False, con_tests=True, incluir_ocultos=include_hidden)
+    payload.update(proyecto.archivos)
+    tests_dir = dir_ejercicio / "tests"
+    if tests_dir.is_dir():  # casos de entrada/salida, si el ejercicio Java también los usa
+        for f in sorted(tests_dir.rglob("*")):
+            partes = f.relative_to(tests_dir).parts
+            if f.is_file() and f.suffix in (".in", ".out") and (include_hidden or not ({"hidden", "ocultos"} & set(partes))):
+                payload[f"tests/{f.relative_to(tests_dir).as_posix()}"] = f.read_bytes()
+    checks = list(JAVA_CHECKS_BASE)
+    if any(r.startswith("config/checkstyle/") for r in payload):
+        checks.append("style.checkstyle")
+    if any(r.startswith("config/pmd/") for r in payload):
+        checks.append("style.pmd")
+    if (ejercicio.contrato and ejercicio.contrato.reglas) or any(
+            "Arquitectura" in r or "Architecture" in r for r in payload if r.startswith("src/test/java/")):
+        checks.append("architecture.tests")
+    toolchain = {
+        "lenguaje": "java",
+        "herramienta": ejercicio.herramienta,
+        "version_jdk": ejercicio.version_jdk or JDK_POR_OMISION,
+        "test_framework": "junit5",
+    }
+    return payload, checks, toolchain
 
 
 def exportar_starter_repo(
@@ -275,6 +331,9 @@ def exportar_starter_repo(
         ej = ejercicio
 
     destino.mkdir(parents=True, exist_ok=True)
+
+    if ej.es_java:
+        return _starter_repo_java(ej, destino, ejercicio if isinstance(ejercicio, Path) else None)
 
     # 1. README.md con consigna
     readme_content = f"# {ej.titulo}\n\n{ej.enunciado_md}\n"
@@ -342,6 +401,44 @@ def exportar_starter_repo(
         for t in tests_dir.glob("*.out"):
             shutil.copy2(t, dest_tests / t.name)
 
+    return destino
+
+
+def primer_plantuml(enunciado: str) -> Optional[str]:
+    """La fuente del primer bloque PlantUML del enunciado (```plantuml / ```puml / ```{plantuml}), sin opciones."""
+    from deckard.core.diagramas_sitio import bloques_diagrama
+
+    bloque = next((b for b in bloques_diagrama(enunciado or "") if b.tipo == "plantuml"), None)
+    if bloque is None:
+        return None
+    fuente = bloque.fuente.strip("\n")
+    return fuente if fuente.lstrip().startswith("@start") else f"@startuml\n{fuente}\n@enduml"
+
+
+def _starter_repo_java(ej: Ejercicio, destino: Path, dir_ej: Optional[Path]) -> Path:
+    """Starter Gradle (o Maven) para GitHub Classroom: src/main/java, src/test/java, build y README."""
+    from deckard.core.java import ProyectoJava, armar_proyecto, esqueleto_tipo, plantilla_build_gradle, plantilla_settings_gradle
+
+    if dir_ej is None:
+        raise PackError(f"El starter Java de {ej.id} necesita la carpeta del ejercicio (starter/ y tests/).")
+    proyecto = armar_proyecto(dir_ej, ej, con_solucion=False, con_tests=True, incluir_ocultos=False)
+    # Tipos del contrato que el starter no trae: su esqueleto, para que el proyecto compile desde el principio.
+    if ej.contrato:
+        for spec in ej.contrato.tipos:
+            rel = f"src/main/java/{spec.ruta}"
+            if rel not in proyecto.archivos:
+                proyecto.archivos[rel] = esqueleto_tipo(spec).encode("utf-8")
+    proyecto.escribir(destino)
+    readme = [f"# {ej.titulo}", "", ej.enunciado_md.strip(), ""]
+    if ej.pistas:
+        readme += ["## Pistas", ""] + [f"{i}. {p}" for i, p in enumerate(ej.pistas, 1)] + [""]
+    comando = "./mvnw test" if ej.herramienta == "maven" else "gradle test"
+    readme += ["## Verificación", "", "```bash", comando, "```", ""]
+    (destino / "README.md").write_text("\n".join(readme), encoding="utf-8")
+    (destino / ".gitignore").write_text("build/\n.gradle/\ntarget/\nout/\n.idea/\n*.class\n", encoding="utf-8")
+    plantuml = primer_plantuml(ej.enunciado_md)
+    if plantuml:
+        (destino / "diagrama.plantuml").write_text(plantuml + "\n", encoding="utf-8")
     return destino
 
 

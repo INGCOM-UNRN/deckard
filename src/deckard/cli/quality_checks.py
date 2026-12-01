@@ -243,7 +243,8 @@ def cmd_pack_zip(
         try:
             ej = cargar_ejercicio(obj_path)
             dest_zip, clave, sha_h = empaquetar_starter_zip(
-                ej, out_zip=salida, incluir_tests=not no_tests, incluir_pistas=not no_pistas
+                ej, out_zip=salida, incluir_tests=not no_tests, incluir_pistas=not no_pistas,
+                dir_ejercicio=obj_path if obj_path.is_dir() else obj_path.parent,
             )
             console.print(Panel(
                 f"[bold green]✓ Starter ZIP empaquetado exitosamente:[/bold green]\n\n"
@@ -276,7 +277,7 @@ def cmd_pack_zip(
 
     dir_p, ej = matches[0]
     dest_zip, clave, sha_h = empaquetar_starter_zip(
-        ej, out_zip=salida, incluir_tests=not no_tests, incluir_pistas=not no_pistas
+        ej, out_zip=salida, incluir_tests=not no_tests, incluir_pistas=not no_pistas, dir_ejercicio=dir_p,
     )
     console.print(Panel(
         f"[bold green]✓ Starter ZIP empaquetado exitosamente:[/bold green]\n\n"
