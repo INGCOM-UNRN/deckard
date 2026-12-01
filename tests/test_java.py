@@ -208,7 +208,7 @@ def test_analiza_clases_genericos_javadoc_y_enum():
     metodos = {m.nombre: m for m in cuenta.metodos}
     assert metodos["extraer"].throws == ["SaldoInsuficienteException"]
     assert "@contract.pre" in metodos["extraer"].javadoc
-    assert metodos["mayor"].genericos == "<TextendsComparable<T>>"
+    assert metodos["mayor"].genericos == "<T extends Comparable<T>>"
     assert metodos["mayor"].parametros == ["List<T>", "T..."]
     assert "static" in metodos["mayor"].modificadores
     assert tipos["ar.unrn.banco.Moneda"].tipo == "enum" and tipos["ar.unrn.banco.Moneda"].constantes == ["PESO", "DOLAR"]
