@@ -337,3 +337,85 @@ def diagramas_dibu(
     from deckard.core.diagramas_sitio import renderizar_dibu_local
 
     _generar_diagramas("dibu", eid, banco, forzar, renderizar_dibu_local, "dibu")
+
+
+@exercise_app.command("diagrama-clases")
+def diagrama_clases_cmd(
+    eid: Optional[str] = typer.Argument(None, metavar="[ID]", help="Ejercicio (id o carpeta); sin él, todos los Java del banco."),
+    banco: Path = typer.Option(Path("banco"), "--banco", help="Directorio raíz del banco."),
+    escribir: bool = typer.Option(False, "--escribir", help="Agregar (o actualizar) el diagrama en cada enunciado.md."),
+    svg: bool = typer.Option(False, "--svg", help="Con --escribir, dibujar también su SVG (plantuml) y borrar el del diagrama anterior."),
+    salida_json: bool = typer.Option(False, "--json", help="Resultado en JSON."),
+) -> None:
+    """Diagrama de clases PlantUML de los ejercicios Java: desde el código (starter y lo que pide la consigna,
+    sólo la API pública) o desde el «Modelo del dominio» de los anexos de TPI.
+
+    Sin --escribir sólo informa. El bloque lleva `:name: diagrama-clases`, así que volver a correrlo lo actualiza.
+    """
+    from deckard.core.bank import cargar_ejercicio
+    from deckard.core.diagramas_clases import diagrama_clases, insertar_diagrama, tiene_diagrama
+    from deckard.core.diagramas_sitio import (
+        DIR_SVGS,
+        RenderDiagramaError,
+        bloques_diagrama,
+        renderizar_plantuml_local,
+    )
+
+    if not banco.is_dir():
+        raise typer.BadParameter(f"no existe el directorio {banco}.", param_hint="--banco")
+    dirs = _dirs_ejercicios(banco, eid)
+    if eid is not None and not dirs:
+        console.print(f"[red]No hay ningún ejercicio «{eid}» en {banco}.[/red]")
+        raise typer.Exit(code=1)
+    informe: List[dict] = []
+    fallidos: List[str] = []
+    for dir_ej in dirs:
+        try:
+            ej = cargar_ejercicio(dir_ej)
+        except Exception:
+            continue
+        if not ej.es_java:
+            continue
+        rel = dir_ej.relative_to(banco).as_posix()
+        d = diagrama_clases(ej)
+        archivo = dir_ej / "enunciado.md"
+        previo = archivo.read_text(encoding="utf-8") if archivo.is_file() else ""
+        estado = "sin-diagrama" if d is None else ("igual" if d and previo and insertar_diagrama(previo, d) == previo else
+                                                   ("actualizar" if tiene_diagrama(previo) else "agregar"))
+        entrada = {"ejercicio": ej.id, "ruta": rel, "estado": estado, "origen": d.origen if d else None, "tipos": d.tipos if d else 0}
+        if d is not None and escribir and estado in ("agregar", "actualizar"):
+            nuevo = insertar_diagrama(previo, d)
+            viejos = {b.nombre for b in bloques_diagrama(previo) if b.tipo == "plantuml"} - {
+                b.nombre for b in bloques_diagrama(nuevo) if b.tipo == "plantuml"}
+            archivo.write_text(nuevo, encoding="utf-8")
+            if svg:
+                for nombre in viejos:
+                    (dir_ej / DIR_SVGS / nombre).unlink(missing_ok=True)
+                actual = next(b for b in bloques_diagrama(nuevo) if b.tipo == "plantuml" and b.opciones.get("name") == "diagrama-clases")
+                try:
+                    renderizar_plantuml_local(actual.fuente, dir_ej / DIR_SVGS / actual.nombre)
+                    entrada["svg"] = f"{DIR_SVGS}/{actual.nombre}"
+                except RenderDiagramaError as exc:
+                    if exc.falta_programa:
+                        console.print(f"[red]{exc}[/red]")
+                        raise typer.Exit(code=2) from exc
+                    fallidos.append(f"{rel}: {exc}")
+        informe.append(entrada)
+
+    if salida_json:
+        typer.echo(json.dumps({"schema_version": 1, "ok": not fallidos, "ejercicios": informe, "fallidos": fallidos},
+                              ensure_ascii=False, indent=2))
+    else:
+        from collections import Counter
+
+        conteo = Counter(e["estado"] for e in informe)
+        origen = Counter(e["origen"] for e in informe if e["origen"])
+        accion = "escritos" if escribir else "a escribir (con --escribir)"
+        console.print(f"[green]✓ {len(informe)} ejercicios Java:[/green] {conteo['agregar']} diagramas nuevos y "
+                      f"{conteo['actualizar']} actualizados {accion}, {conteo['igual']} al día, {conteo['sin-diagrama']} sin diagrama "
+                      f"(una clase utilitaria o sin código) · desde el código: {origen['codigo']}, desde el dominio: {origen['dominio']}",
+                      highlight=False)
+        for f in fallidos:
+            console.print(f"  ✗ {f}", markup=False, style="red")
+    if fallidos:
+        raise typer.Exit(code=1)
