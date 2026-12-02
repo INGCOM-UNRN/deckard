@@ -130,3 +130,19 @@ def test_cli_svg_y_reemplazo(tmp_path):
     segundo = list((d / "diagramas").glob("plantuml-*.svg"))
     assert len(segundo) == 1 and segundo != primero  # el SVG del diagrama anterior se borró
     assert cargar_ejercicio(d).lenguaje == "java"
+
+
+def test_otros_diagramas_no_se_tocan_ni_cuentan_como_consigna():
+    """Un PlantUML de algoritmo (o un {dibu}) antes del diagrama de clases sobrevive a la regeneración, y lo
+    que nombra no cambia qué tipos pide la consigna."""
+    algoritmo = ("## 🔍 Cómo funciona\n\n```plantuml\n:caption: grafo\n:name: algoritmo\n@startdot\ngraph G { Redondeo -- B; }\n@enddot\n```\n\n"
+                 "```{dibu}\n:caption: x\ntype: array\nvalues: [Redondeo]\n```\n\n")
+    base = "# T\n\nIntro con `Vehiculo` y `Moto`.\n\n" + algoritmo + "## Entrega\n\nAlgo.\n"
+    ej = _ej(base, starter={"ar/unrn/Vehiculo.java": VEHICULO, "ar/unrn/Moto.java": MOTO},
+             solucion={"ar/unrn/Redondeo.java": AYUDANTE})
+    d = diagrama_clases(ej)
+    assert "Redondeo" not in d.fuente  # nombrarla en un diagrama no la vuelve parte de la consigna
+    md = insertar_diagrama(base, d)
+    assert algoritmo in md and md.count(":name: diagrama-clases") == 1
+    md2 = insertar_diagrama(md, diagrama_clases(ej.model_copy(update={"enunciado_md": md})))
+    assert md2 == md and algoritmo in md2

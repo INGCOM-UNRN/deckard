@@ -49,9 +49,15 @@ def _palabras(texto: str) -> Set[str]:
     return set(re.findall(r"[A-Za-z_$][\w$]*", texto))
 
 
+_BLOQUE_DIAGRAMA = re.compile(
+    r"^(?P<valla>`{3,}|~{3,}|:{3,})[ \t]*(?:plantuml|puml|mermaid|estructura|statics|\{(?:plantuml|dibu|mermaid|estructura|figure)\})[^\n]*\n.*?^(?P=valla)[ \t]*$",
+    re.S | re.M)
+
+
 def _consigna(ej: Ejercicio) -> str:
-    """El enunciado sin el diagrama generado antes (si no, el diagrama se nombraría a sí mismo)."""
-    return _BLOQUE.sub("", ej.enunciado_md or "")
+    """El texto de la consigna sin los bloques de diagramas (el propio, generado antes, y los de algoritmos
+    o estructuras): lo que nombran no es lo que pide la consigna, y si no el resultado cambiaría al agregarlos."""
+    return _BLOQUE_DIAGRAMA.sub("", _BLOQUE.sub("", ej.enunciado_md or ""))
 
 
 def _es_excepcion(t: TipoEncontrado) -> bool:
@@ -272,7 +278,7 @@ def diagrama_clases(ej: Ejercicio) -> Optional[Diagrama]:
 # ---------------------------------------------------------------------------
 
 _BLOQUE = re.compile(
-    rf"(?P<titulo>^#{{2,4}} {re.escape(TITULO_SECCION)}[ \t]*\n+)?^```plantuml[ \t]*\n(?:[^\n]*\n)*?:name: {NOMBRE_BLOQUE}[ \t]*\n.*?^```[ \t]*\n?",
+    rf"(?P<titulo>^#{{2,4}} {re.escape(TITULO_SECCION)}[ \t]*\n+)?^```plantuml[ \t]*\n(?::[\w-]+:[^\n]*\n)*?:name: {NOMBRE_BLOQUE}[ \t]*\n.*?^```[ \t]*\n?",
     re.S | re.M)
 
 
