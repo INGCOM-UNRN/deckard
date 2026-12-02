@@ -356,7 +356,7 @@ Para una guía paso a paso con todos los flujos pedagógicos, modelos de datos, 
 | **idkfa** | Generador de cuestionarios Moodle XML aleatorizados y anti-trampas. |
 | **myst-tools** | Validador y gestor de enlaces/anclas para documentación MyST Markdown. |
 
-*(Nota de diseño: Deckard no consume ni depende de `tyrell`, la síntesis y fuzzing de casos de prueba se delega enteramente a `dredd`).*
+*(Nota de diseño: Deckard invoca a `tyrell` en `deckard exercise cubrir` para generar casos de funciones en el banco; la síntesis y fuzzing durante la corrección masiva corresponde a `dredd`).*
 
 ### Comandos agrupados
 
