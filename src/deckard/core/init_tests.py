@@ -5,13 +5,40 @@ from __future__ import annotations
 import re
 
 from pathlib import Path
-from typing import Optional
+from typing import Dict, List, Optional
 
 from deckard.core.models import Ejercicio
 
 
 def _c_texto(texto: str) -> str:
     return texto.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _c_escape_string(texto: str) -> str:
+    """Escapa una cadena arbitraria para incrustarla como literal C."""
+    out: list[str] = []
+    for ch in texto:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 32:
+            out.append(f"\\x{ord(ch):02x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _ident_c(texto: str) -> str:
+    """Normaliza un nombre arbitrario a un fragmento válido de identificador C."""
+    limpio = re.sub(r"[^a-zA-Z0-9_]", "_", texto).strip("_")
+    return limpio or "caso"
 
 
 def _a_p1_test(linea: str) -> str:
@@ -25,17 +52,136 @@ def _runner_p1(ej: Ejercicio, nombres: list[str]) -> list[str]:
             + [f"    RUN_TEST({n});" for n in nombres] + ["    return TEST_REPORT();", "}"])
 
 
-def generar_suite_tests_c(ej: Ejercicio, framework: str = "p1_test") -> str:
+def _generar_suite_io_c(
+    ej: Ejercicio,
+    tests_casos: List[Dict[str, str]],
+    usa_p1: bool,
+) -> str:
+    """Genera una suite C11 para casos .in/.out ejecutando el binario compilado del ejercicio."""
+    bin_esc = _c_escape_string(ej.id)
+    tmp_esc = _c_escape_string(f"/tmp/p1_test_in_{_ident_c(ej.id)}.txt")
+    lineas: list[str] = [
+        "/* Test suite generada automáticamente por Deckard (casos de E/S) */",
+        f"/* Compilar programa: gcc -Wall -Wextra -std=c11 {ej.id}.c -lm -o {ej.id} */",
+    ]
+    if usa_p1:
+        lineas.append(f"/* Compilar tests:    gcc -Wall -Wextra -std=c11 test_{ej.id}_treadstone.c -lp1_test -o test_{ej.id} && ./test_{ej.id} */")
+    else:
+        lineas.append(f"/* Compilar tests:    gcc -Wall -Wextra -std=c11 test_{ej.id}_assert.c -o test_{ej.id} && ./test_{ej.id} */")
+    lineas += [
+        "#ifndef _POSIX_C_SOURCE",
+        "#define _POSIX_C_SOURCE 200809L",
+        "#endif",
+        "#include <stdio.h>",
+        "#include <stdlib.h>",
+        "#include <stdbool.h>",
+        "#include <string.h>",
+        '#include "p1_test.h"' if usa_p1 else "#include <assert.h>",
+        "",
+        f'#define EJERCICIO_BIN "./{bin_esc}"',
+        f'#define EJERCICIO_TMP_IN "{tmp_esc}"',
+        "",
+        "static int ejecutar_caso(const char *entrada, char *salida, size_t max_salida) {",
+        '    FILE *fin = fopen(EJERCICIO_TMP_IN, "wb");',
+        "    if (!fin) {",
+        "        return -1;",
+        "    }",
+        "    if (entrada && *entrada) {",
+        "        fwrite(entrada, 1, strlen(entrada), fin);",
+        "    }",
+        "    fclose(fin);",
+        "",
+        "    char cmd[512];",
+        '    snprintf(cmd, sizeof(cmd), "%s < %s", EJERCICIO_BIN, EJERCICIO_TMP_IN);',
+        '    FILE *pipe = popen(cmd, "r");',
+        "    if (!pipe) {",
+        "        remove(EJERCICIO_TMP_IN);",
+        "        return -1;",
+        "    }",
+        "    size_t total = 0;",
+        "    size_t n = 0;",
+        "    while (total + 1 < max_salida &&",
+        "           (n = fread(salida + total, 1, max_salida - 1 - total, pipe)) > 0) {",
+        "        total += n;",
+        "    }",
+        "    salida[total] = '\\0';",
+        "    int status = pclose(pipe);",
+        "    remove(EJERCICIO_TMP_IN);",
+        "    return status;",
+        "}",
+        "",
+    ]
+
+    nombres_tests: list[str] = []
+    for i, caso in enumerate(tests_casos, 1):
+        nombre_caso = _ident_c(caso.get("nombre") or f"{i}")
+        nombre_t = f"test_caso_{i}_{nombre_caso}"
+        nombres_tests.append(nombre_t)
+        entrada = _c_escape_string(caso.get("entrada", caso.get("in", "")))
+        salida = _c_escape_string(caso.get("salida", caso.get("out", "")))
+        if usa_p1:
+            lineas += [
+                f"TEST({nombre_t}) {{",
+                "    char salida[8192];",
+                f'    int status = ejecutar_caso("{entrada}", salida, sizeof(salida));',
+                "    ASSERT_INT_EQ(0, status);",
+                f'    ASSERT_STR_EQ("{salida}", salida);',
+                "}",
+                "",
+            ]
+        else:
+            lineas += [
+                f"void {nombre_t}(void) {{",
+                "    char salida[8192];",
+                f'    int status = ejecutar_caso("{entrada}", salida, sizeof(salida));',
+                "    assert(status == 0);",
+                f'    assert(strcmp(salida, "{salida}") == 0);',
+                f'    printf("  [OK] {nombre_t}\\n");',
+                "}",
+                "",
+            ]
+
+    if usa_p1:
+        lineas += _runner_p1(ej, nombres_tests)
+    else:
+        lineas.append("int main(void) {")
+        lineas.append(f'    printf("=== Suite de Pruebas: {_c_texto(ej.titulo)} ===\\n");')
+        for nt in nombres_tests:
+            lineas.append(f"    {nt}();")
+        lineas.append('    printf(">>> Todas las aserciones se cumplieron exitosamente. <<<\\n");')
+        lineas.append("    return 0;")
+        lineas.append("}")
+
+    return "\n".join(lineas) + "\n"
+
+
+def generar_suite_tests_c(
+    ej: Ejercicio,
+    framework: str = "p1_test",
+    tests_casos: Optional[List[Dict[str, str]]] = None,
+) -> str:
     """Genera código fuente C para una suite de pruebas unitarias del ejercicio."""
     fw = framework.lower().strip()
     usa_p1 = "p1" in fw or "lib" in fw
 
+    funciones = ej.funciones
+    tests_fn = ej.tests_funciones
+
+    if not tests_fn and tests_casos:
+        return _generar_suite_io_c(ej, tests_casos, usa_p1)
+
     lineas: list[str] = []
     lineas.append("/* Test suite generada automáticamente por Deckard */")
+    if usa_p1:
+        lineas.append(f"/* Compilar: gcc -Wall -Wextra -std=c11 test_{ej.id}_treadstone.c {ej.id}.c -lp1_test -lm -o test_{ej.id} && ./test_{ej.id} */")
+    else:
+        lineas.append(f"/* Compilar: gcc -Wall -Wextra -std=c11 test_{ej.id}_assert.c {ej.id}.c -lm -o test_{ej.id} && ./test_{ej.id} */")
     lineas.append("#include <stdio.h>")
     lineas.append("#include <stdlib.h>")
     lineas.append("#include <stdbool.h>")
     lineas.append("#include <string.h>")
+    lineas.append("#include <math.h>")
+    lineas.append("#include <limits.h>")
 
     if usa_p1:
         lineas.append('#include "p1_test.h"')
@@ -44,9 +190,6 @@ def generar_suite_tests_c(ej: Ejercicio, framework: str = "p1_test") -> str:
 
     lineas.append(f'#include "{ej.id}.h"')
     lineas.append("")
-
-    funciones = ej.funciones
-    tests_fn = ej.tests_funciones
 
     if not funciones and not tests_fn:
         # Template básico

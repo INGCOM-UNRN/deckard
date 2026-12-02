@@ -21,6 +21,8 @@
   {% endif %}
   {% if e.md_href %}<a class="boton boton-secundario" href="{{ e.md_href }}">📄 Markdown</a>{% endif %}
   <a class="boton boton-secundario" href="{{ e.json_href }}">{} JSON</a>
+  {% if e.tests_treadstone_href %}<a class="boton boton-secundario" href="{{ e.tests_treadstone_href }}" download>🧪 Tests (Treadstone)</a>{% endif %}
+  {% if e.tests_assert_href %}<a class="boton boton-secundario" href="{{ e.tests_assert_href }}" download>🧪 Tests (assert.h)</a>{% endif %}
 </section>
 
 {% if e.cadena_base or e.relaciones %}
@@ -107,6 +109,12 @@
 {% if e.tests_casos or e.tests_funciones %}
 <section class="seccion">
   <h2>Casos de prueba</h2>
+  {% if e.tests_treadstone_href or e.tests_assert_href %}
+  <p class="acciones">
+    {% if e.tests_treadstone_href %}<a class="boton boton-chico boton-secundario" href="{{ e.tests_treadstone_href }}" download>🧪 Descargar .c (Treadstone)</a>{% endif %}
+    {% if e.tests_assert_href %}<a class="boton boton-chico boton-secundario" href="{{ e.tests_assert_href }}" download>🧪 Descargar .c (assert.h)</a>{% endif %}
+  </p>
+  {% endif %}
   {% if e.tests_casos %}
   <div class="tabla"><table class="tabla-casos">
     <thead><tr><th>Caso</th><th>Entrada (<code>.in</code>)</th><th>Salida esperada (<code>.out</code>)</th></tr></thead>

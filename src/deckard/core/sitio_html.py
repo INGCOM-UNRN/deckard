@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import tempfile
@@ -42,6 +43,7 @@ from deckard.core.diagramas_sitio import (
 )
 from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
+from deckard.core.init_tests import generar_suite_tests_c
 from deckard.core.markdown_html import (
     ResultadoMarkdownHtml,
     hoja_pygments,
@@ -667,6 +669,8 @@ class _Constructor:
                 reglas.append({"nombre": regla, "url": url})
         tiene_mermaid = enunciado.tiene_mermaid or any(p.tiene_mermaid for p in pistas)
         tiene_math = enunciado.tiene_math or any(p.tiene_math for p in pistas)
+        tests_casos = cargar_tests_ejercicio(e.dir)
+        tests_treadstone_ruta, tests_assert_ruta = self._tests_c_ejercicio(e, pagina, tests_casos)
 
         ficha = {
             **self._resumen_ejercicio(e, pagina),
@@ -679,8 +683,10 @@ class _Constructor:
             "cabecera_h_html": resaltar(cabecera, ej.lexer if ej.es_java else "c") if cabecera else None,
             "header_name": ej.header_name or f"{ej.id}.h",
             "enunciado_html": enunciado.html,
-            "tests_casos": cargar_tests_ejercicio(e.dir),
+            "tests_casos": tests_casos,
             "tests_funciones": [t.model_dump(exclude_none=True) for t in ej.tests_funciones],
+            "tests_treadstone_href": self.enlaces.url(tests_treadstone_ruta, pagina) if tests_treadstone_ruta else None,
+            "tests_assert_href": self.enlaces.url(tests_assert_ruta, pagina) if tests_assert_ruta else None,
             "funciones": [f.model_dump(exclude_none=True) | {"firma": f.firma} for f in ej.funciones],
             "rubrica": [r.model_dump() for r in (ej.rubrica or [])],
             "pistas_html": [p.html for p in pistas],
@@ -709,6 +715,28 @@ class _Constructor:
         if self.op.md:
             self.md_ejercicio(e)
         self.json_ejercicio(e, cabecera)
+
+    def _tests_c_ejercicio(
+        self,
+        e: EjercicioSitio,
+        pagina: str,
+        tests_casos: List[Dict[str, str]],
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Genera suites .c descargables (Treadstone y assert.h) para ejercicios C con casos."""
+        ej = e.ejercicio
+        if ej.es_java or (not ej.tests_funciones and not tests_casos):
+            return None, None
+        carpeta = posixpath.dirname(pagina)
+        ruta_treadstone = f"{carpeta}/test_{ej.id}_treadstone.c"
+        ruta_assert = f"{carpeta}/test_{ej.id}_assert.c"
+        for ruta, fw in ((ruta_treadstone, "p1_test"), (ruta_assert, "assert")):
+            destino = self.tmp / ruta
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(
+                generar_suite_tests_c(ej, framework=fw, tests_casos=tests_casos),
+                encoding="utf-8",
+            )
+        return ruta_treadstone, ruta_assert
 
     def md_ejercicio(self, e: EjercicioSitio) -> None:
         ej = e.ejercicio

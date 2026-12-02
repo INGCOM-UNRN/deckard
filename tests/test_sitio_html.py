@@ -419,3 +419,42 @@ def test_diagramas_plantuml_genera_svg(repo, monkeypatch):
     r = runner.invoke(app, ["exercise", "diagramas-plantuml", "uml", "--banco", str(repo / "banco")])
     assert r.exit_code == 0, r.output
     assert (repo / "banco" / "lazos" / "uml" / "diagramas" / f"plantuml-{hash_diagrama('A -> B')}.svg").is_file()
+
+
+def test_sitio_exporta_tests_c_treadstone_y_assert(repo):
+    _ejercicio(
+        repo / "banco",
+        "doble",
+        "aritmetica",
+        NivelBloom.APLICAR,
+        funciones=[{"nombre": "doble", "retorno": "int", "parametros": "int x"}],
+        tests_funciones=[{"nombre": "test_doble_2", "funcion": "doble", "codigo": "assert(doble(2) == 4);"}],
+    )
+    r = _cli(repo, "--sin-paquetes", "--permitir-invalidos")
+    assert r.exit_code == 0, r.output
+
+    # Ejercicio con tests_funciones: genera ambos .c y los enlaza en el HTML.
+    html_doble = (repo / "_build" / "html" / "consignas" / "aritmetica" / "doble.html").read_text(encoding="utf-8")
+    assert "test_doble_treadstone.c" in html_doble
+    assert "test_doble_assert.c" in html_doble
+    tread_doble = (repo / "_build" / "html" / "consignas" / "aritmetica" / "test_doble_treadstone.c").read_text(encoding="utf-8")
+    assert_doble = (repo / "_build" / "html" / "consignas" / "aritmetica" / "test_doble_assert.c").read_text(encoding="utf-8")
+    assert '#include "p1_test.h"' in tread_doble
+    assert "ASSERT_TRUE(doble(2) == 4);" in tread_doble
+    assert "#include <assert.h>" in assert_doble
+    assert "assert(doble(2) == 4);" in assert_doble
+
+    # Ejercicio con casos .in/.out: genera ambos .c usando ejecutar_caso + ASSERT_STR_EQ / assert(strcmp).
+    html_contar = (repo / "_build" / "html" / "consignas" / "lazos" / "contar.html").read_text(encoding="utf-8")
+    assert "test_contar_treadstone.c" in html_contar
+    assert "test_contar_assert.c" in html_contar
+    tread_contar = (repo / "_build" / "html" / "consignas" / "lazos" / "test_contar_treadstone.c").read_text(encoding="utf-8")
+    assert_contar = (repo / "_build" / "html" / "consignas" / "lazos" / "test_contar_assert.c").read_text(encoding="utf-8")
+    assert '#include "p1_test.h"' in tread_contar
+    assert 'ASSERT_STR_EQ("1 2 3\\n", salida);' in tread_contar
+    assert "#include <assert.h>" in assert_contar
+    assert 'assert(strcmp(salida, "1 2 3\\n") == 0);' in assert_contar
+
+    # Ejercicio sin casos ni tests_funciones (sumar): no genera archivos .c de tests.
+    assert not (repo / "_build" / "html" / "consignas" / "aritmetica" / "test_sumar_treadstone.c").exists()
+    assert not (repo / "_build" / "html" / "consignas" / "aritmetica" / "test_sumar_assert.c").exists()
