@@ -260,20 +260,25 @@ def renderizar_plantuml_local(fuente: str, destino: Path) -> Path:
 
 
 def renderizar_dibu_local(fuente: str, destino: Path) -> Path:
-    """Dibuja un bloque `{dibu}` (YAML/JSON de dibu) con `dibu render` en `destino`."""
+    """Dibuja un bloque `{dibu}` (YAML/JSON de dibu) en `destino`.
+
+    Usa `dibu sync-md` sobre un bloque ```estructura temporal: así una lista de bloques sale apilada en
+    un solo SVG, como la dibujan dibu-myst y dibu-typst (`dibu render` escribe un archivo por bloque).
+    """
     import subprocess
     import tempfile
 
     if shutil.which("dibu") is None:
         raise RenderDiagramaError("No está `dibu` en el PATH.", falta_programa=True)
     with tempfile.TemporaryDirectory() as tmp:
-        entrada = Path(tmp) / "bloque.yaml"
-        entrada.write_text(fuente.strip() + "\n", encoding="utf-8")
-        proc = subprocess.run(["dibu", "render", str(entrada), "-o", str(Path(tmp) / "out")],
-                              capture_output=True, check=False, timeout=120)
-        svgs = sorted((Path(tmp) / "out").glob("*.svg"))
-        if proc.returncode != 0 or not svgs:
-            raise RenderDiagramaError(f"dibu falló ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()[:500]}")
+        documento = Path(tmp) / "bloque.md"
+        documento.write_text(f"```estructura\n{fuente.strip()}\n```\n", encoding="utf-8")
+        proc = subprocess.run(["dibu", "sync-md", str(documento)], capture_output=True, check=False, timeout=120)
+        svgs = sorted((Path(tmp) / DIR_SVGS).glob("*.svg"))
+        # Como hook de pre-commit, sync-md sale con 1 cuando escribe un SVG nuevo: vale si lo escribió.
+        if not svgs:
+            salida = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
+            raise RenderDiagramaError(f"dibu falló ({proc.returncode}): {salida[:500]}")
         destino.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(svgs[0], destino)
     return destino
