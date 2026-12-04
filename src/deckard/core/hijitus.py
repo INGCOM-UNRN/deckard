@@ -13,6 +13,7 @@ Para cada ejercicio Python publicable, el sitio genera:
 from __future__ import annotations
 
 import base64
+import re
 import zlib
 from typing import Dict, List, Optional
 from urllib.parse import quote
@@ -47,6 +48,23 @@ def url_repositorio(repositorio: str, ruta: str, rama: str = "main") -> str:
     return f"{repositorio.rstrip('/')}/tree/{rama}/{ruta.strip('/')}"
 
 
+_FIGURA = re.compile(r"^:::\{figure\} (?P<url>\S+)\n(?P<opciones>(?::\w+:[^\n]*\n)*)\n?(?P<caption>.*?)^:::[ \t]*$",
+                     re.S | re.M)
+
+
+def figuras_a_imagenes(md: str) -> str:
+    """Las figuras MyST (`:::{figure} url`) como imagen Markdown con su epígrafe en cursiva: hijitus
+    no entiende directivas MyST."""
+
+    def cambiar(m: re.Match) -> str:
+        opciones = dict(re.findall(r"^:(\w+): ?(.*)$", m.group("opciones"), re.M))
+        caption = " ".join(m.group("caption").split())
+        alt = re.sub(r"[\[\]]", "", opciones.get("alt") or caption or "Diagrama")
+        return f"![{alt}]({m.group('url')})" + (f"\n\n*{caption}*" if caption else "")
+
+    return _FIGURA.sub(cambiar, md)
+
+
 def _valor_front_matter(v: str) -> str:
     # Una sola línea: hijitus lee `clave: valor` hasta el fin de línea.
     return " ".join(str(v).split())
@@ -67,5 +85,5 @@ def consigna_hijitus_md(titulo: str, enunciado: str, pistas: List[str], meta: Di
 
 __all__ = [
     "CLAVES_FRONT_MATTER", "codificar_texto", "consigna_hijitus_md", "decodificar_texto",
-    "enlace_hijitus", "url_repositorio",
+    "enlace_hijitus", "figuras_a_imagenes", "url_repositorio",
 ]

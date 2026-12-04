@@ -44,7 +44,7 @@ from deckard.core.diagramas_sitio import (
 )
 from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
-from deckard.core.hijitus import consigna_hijitus_md, enlace_hijitus, url_repositorio
+from deckard.core.hijitus import consigna_hijitus_md, enlace_hijitus, figuras_a_imagenes, url_repositorio
 from deckard.core.init_tests import generar_suite_tests_c
 from deckard.core.markdown_html import (
     ResultadoMarkdownHtml,
@@ -730,7 +730,7 @@ class _Constructor:
             url = f"{base.rstrip('/')}/{destino}" if base else _rel(destino, md_rel)
             return m.group(1) + url + m.group(3)
 
-        texto = normalizar_desplegables_md(_IMAGEN_MD.sub(imagen, texto))
+        texto = normalizar_desplegables_md(_IMAGEN_MD.sub(imagen, figuras_a_imagenes(texto)))
         destino = self.tmp / md_rel
         destino.parent.mkdir(parents=True, exist_ok=True)
         destino.write_text(texto, encoding="utf-8")

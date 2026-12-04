@@ -9,10 +9,18 @@ import pytest
 import yaml
 
 from deckard.core.bank import cargar_ejercicio
-from deckard.core.hijitus import codificar_texto, consigna_hijitus_md, decodificar_texto, enlace_hijitus
+from deckard.core.diagramas_sitio import nombre_svg_tipo
+from deckard.core.hijitus import (
+    codificar_texto,
+    consigna_hijitus_md,
+    decodificar_texto,
+    enlace_hijitus,
+    figuras_a_imagenes,
+)
 from deckard.core.sitio_html import OpcionesHtml, construir_sitio_html
 
 STARTER = 'n = int(input("Número: "))\nif ___:\n    print("par")\n'
+DIBU = "type: flowchart\nsteps: [\"a = 1\"]"
 SOLUCION = 'n = int(input("Número: "))\nprint("par" if n % 2 == 0 else "impar")\n'
 
 
@@ -22,7 +30,10 @@ def _python(dir_ej: Path, **extra) -> None:
                  pistas=["Usá el resto: `n % 2`.", "Compará con 0."])
     datos.update(extra)
     (dir_ej / "ejercicio.yaml").write_text(yaml.safe_dump(datos, allow_unicode=True), encoding="utf-8")
-    (dir_ej / "enunciado.md").write_text("Leé un número e indicá si es **par**.\n\n![esquema](esquema.svg)\n", encoding="utf-8")
+    (dir_ej / "enunciado.md").write_text("Leé un número e indicá si es **par**.\n\n![esquema](esquema.svg)\n\n"
+                                         f"```{{dibu}}\n:caption: El flujo\n{DIBU}\n```\n", encoding="utf-8")
+    (dir_ej / "diagramas").mkdir()
+    (dir_ej / "diagramas" / nombre_svg_tipo("dibu", DIBU)).write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
     (dir_ej / "solucion.py").write_text(SOLUCION, encoding="utf-8")
     (dir_ej / "starter.py").write_text(STARTER, encoding="utf-8")
     (dir_ej / "esquema.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
@@ -70,6 +81,12 @@ def test_enlace_y_front_matter():
     assert "<details>\n<summary>Pista 1</summary>\n\nP1\n\n</details>" in md
 
 
+def test_figuras_a_imagenes():
+    md = ":::{figure} https://x/a.svg\n:alt: Un [diagrama]\n:width: 80%\n\nEl epígrafe\nen dos líneas\n:::\n\nSigue."
+    assert figuras_a_imagenes(md) == "![Un diagrama](https://x/a.svg)\n\n*El epígrafe en dos líneas*\n\nSigue."
+    assert figuras_a_imagenes(":::{figure} a.svg\n:alt: Solo alt\n\n:::") == "![Solo alt](a.svg)"
+
+
 def test_carga_python(repo):
     ej = cargar_ejercicio(repo / "banco" / "condicionales" / "par-o-impar")
     assert ej.lenguaje == "python" and ej.es_python and ej.hijitus
@@ -88,6 +105,8 @@ def test_sitio_python(repo):
                          f"pagina: {base}/consignas/condicionales/par-o-impar.html\n"
                          "repositorio: https://github.com/INGCOM-UNRN/enunciados-python/tree/main/banco/condicionales/par-o-impar\n---\n")
     assert f"]({base}/assets/ejercicios/par-o-impar/esquema.svg)" in md
+    assert f"![El flujo]({base}/assets/diagramas/{nombre_svg_tipo('dibu', DIBU)})\n\n*El flujo*" in md
+    assert ":::" not in md
     assert "<summary>Pista 2</summary>" in md and "% 2 == 0" not in md  # pistas sí, solución no
     assert not (sal / "consignas/condicionales/papel.hijitus.md").exists()
     assert not (sal / "paquetes/par-o-impar.ripkg").exists()
