@@ -188,3 +188,15 @@ def test_verify_python(repo, monkeypatch, tmp_path):
     (d / "solucion.py").write_text("print('malo')\n", encoding="utf-8")
     r = verify.verificar_ejercicio(d)
     assert not r.ok and r.detalle == "02_impar: distinto"
+
+
+def test_lint_python_en_el_sitio(repo):
+    from deckard.core.lint_banco import revisar_banco
+
+    papel = repo / "banco" / "condicionales" / "papel"
+    (papel / "solucion.py").unlink()
+    (papel / "starter.py").unlink()
+    (papel / "ejercicio.yaml").write_text((papel / "ejercicio.yaml").read_text(encoding="utf-8") + "lenguaje: python\n", encoding="utf-8")
+    reglas = {(h.donde, h.regla) for h in revisar_banco(repo / "banco", repo / "temas.yaml").hallazgos}
+    assert not any(e.endswith("papel") for e, _ in reglas), reglas
+    assert any(e.endswith("par-o-impar") and r == "sin-pruebas" for e, r in reglas), reglas

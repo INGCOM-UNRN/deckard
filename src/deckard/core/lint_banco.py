@@ -116,7 +116,9 @@ def _revisar_ejercicio(ej: Ejercicio, dir_ej: Path, banco: Path, temas: Optional
     if ej.publicar:
         if not (ej.enunciado_md or "").strip():
             h(ERROR, "falta-enunciado", "se publica pero no tiene enunciado")
-        if not ej.tiene_solucion:
+        # Python sin hijitus (pseudocódigo, uso de la IA, papel): se resuelve en el sitio, sin código ni casos.
+        en_el_sitio = ej.es_python and not ej.hijitus
+        if not ej.tiene_solucion and not en_el_sitio:
             donde_sol = "en solucion/" if ej.es_java else "(solucion.py)" if ej.es_python else "(solucion.c)"
             h(AVISO, "falta-solucion", f"se publica sin solución de la cátedra {donde_sol}")
         if ej.es_python:
@@ -135,7 +137,7 @@ def _revisar_ejercicio(ej: Ejercicio, dir_ej: Path, banco: Path, temas: Optional
                 h(ERROR, "arquitectura" if dj.tipo == "ARQUITECTURA" else "contrato", dj.detalle)
         pruebas = dir_ej / "tests"
         con_casos = (pruebas.is_dir() and any(pruebas.rglob("*.in"))) or bool(ej.tests_funciones) or bool(ej.pruebas_java)
-        if not con_casos:
+        if not con_casos and not en_el_sitio:
             h(AVISO, "sin-pruebas", "se publica sin casos de prueba")
         for pa in problemas_ayuda(ej, dir_ej, banco):
             h(ERROR if pa.nivel == "error" else AVISO, pa.regla, pa.mensaje)
