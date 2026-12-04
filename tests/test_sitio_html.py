@@ -458,3 +458,52 @@ def test_sitio_exporta_tests_c_treadstone_y_assert(repo):
     # Ejercicio sin casos ni tests_funciones (sumar): no genera archivos .c de tests.
     assert not (repo / "_build" / "html" / "consignas" / "aritmetica" / "test_sumar_treadstone.c").exists()
     assert not (repo / "_build" / "html" / "consignas" / "aritmetica" / "test_sumar_assert.c").exists()
+
+
+def test_normalizar_url_repo() -> None:
+    from deckard.core.sitio_html import _normalizar_url_repo
+
+    assert _normalizar_url_repo("https://github.com/INGCOM-UNRN-P1/enunciados.git") == "https://github.com/INGCOM-UNRN-P1/enunciados"
+    assert _normalizar_url_repo("https://x-access-token:secret@github.com/org/repo.git") == "https://github.com/org/repo"
+    assert _normalizar_url_repo("git@github.com:INGCOM-UNRN-P1/enunciados.git") == "https://github.com/INGCOM-UNRN-P1/enunciados"
+    assert _normalizar_url_repo("ssh://git@github.com/INGCOM-UNRN/deckard.git") == "https://github.com/INGCOM-UNRN/deckard"
+    assert _normalizar_url_repo("") is None
+
+
+def test_pie_muestra_fecha_y_enlace_ultimo_commit(repo: Path) -> None:
+    import os
+    import subprocess
+
+    # Sin git: no aparece el bloque pie-meta.
+    res = construir_sitio_html(OpcionesHtml(banco=repo / "banco", salida=repo / "out_sin_git",
+                                            temas=repo / "temas.yaml", paquetes=False, permitir_invalidos=True))
+    assert res.publicado
+    html_sin_git = (repo / "out_sin_git" / "index.html").read_text(encoding="utf-8")
+    assert 'class="pie-meta"' not in html_sin_git
+
+    # Con git y origin configurado: aparece fecha y enlace al commit.
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        "GIT_COMMITTER_DATE": "2026-12-04T11:05:00-03:00",
+        "GIT_AUTHOR_DATE": "2026-12-04T11:05:00-03:00",
+    }
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "git@github.com:INGCOM-UNRN-P1/enunciados.git"],
+                   check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "add", "temas.yaml", "banco"], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True, env=env)
+    sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    corto = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], text=True).strip()
+
+    res2 = construir_sitio_html(OpcionesHtml(banco=repo / "banco", salida=repo / "out_con_git",
+                                             temas=repo / "temas.yaml", theme="unrn-p1",
+                                             paquetes=False, permitir_invalidos=True))
+    assert res2.publicado
+    html_con_git = (repo / "out_con_git" / "index.html").read_text(encoding="utf-8")
+    assert 'class="pie-meta"' in html_con_git
+    assert '<time datetime="2026-12-04T11:05:00-03:00">2026-12-04 11:05</time>' in html_con_git
+    assert f'<a href="https://github.com/INGCOM-UNRN-P1/enunciados/commit/{sha}"><code>{corto}</code></a>' in html_con_git

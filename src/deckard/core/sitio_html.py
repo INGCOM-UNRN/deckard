@@ -26,6 +26,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -345,6 +346,86 @@ def calcular_hash_build(theme: Theme, ejercicios: Iterable[EjercicioSitio], extr
     for nombre in ("tokens", "css_extra", "footer_html"):
         h.update(json.dumps(theme.contexto()[nombre], sort_keys=True).encode())
     return h.hexdigest()[:10]
+
+
+_SSH_SCP = re.compile(r"^(?:[^@]+@)?([^:/]+):(.+)$")
+
+
+def _normalizar_url_repo(remoto: str) -> Optional[str]:
+    """Convierte una URL de remoto git (HTTPS o SSH) en la URL HTTPS base del repositorio, sin credenciales."""
+    remoto = remoto.strip()
+    if not remoto:
+        return None
+    if remoto.startswith(("http://", "https://")):
+        partes = urlsplit(remoto)
+        host = partes.hostname
+        if not host:
+            return None
+        puerto = f":{partes.port}" if partes.port else ""
+        ruta = partes.path.rstrip("/")
+        if ruta.endswith(".git"):
+            ruta = ruta[:-4]
+        return f"{partes.scheme}://{host}{puerto}{ruta}" if ruta else None
+    if remoto.startswith("ssh://"):
+        partes = urlsplit(remoto)
+        host = partes.hostname
+        ruta = partes.path.rstrip("/")
+        if ruta.endswith(".git"):
+            ruta = ruta[:-4]
+        return f"https://{host}{ruta}" if host and ruta else None
+    m = _SSH_SCP.match(remoto)
+    if m:
+        host, ruta = m.group(1), m.group(2).lstrip("/").rstrip("/")
+        if ruta.endswith(".git"):
+            ruta = ruta[:-4]
+        return f"https://{host}/{ruta}" if ruta else None
+    return None
+
+
+def _info_ultimo_commit(banco: Path) -> Optional[Dict[str, Optional[str]]]:
+    """Metadatos del último commit del repositorio que contiene `banco` (o `None` si no hay git)."""
+    try:
+        res = subprocess.run(
+            ["git", "-C", os.fspath(banco), "log", "-1", "--format=%H%n%h%n%cI"],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    lineas = [l.strip() for l in res.stdout.splitlines() if l.strip()]
+    if len(lineas) < 3:
+        return None
+    sha, corto, fecha_iso = lineas[0], lineas[1], lineas[2]
+    try:
+        fecha = datetime.fromisoformat(fecha_iso).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        fecha = fecha_iso[:10]
+
+    repo_url: Optional[str] = None
+    try:
+        rem = subprocess.run(
+            ["git", "-C", os.fspath(banco), "remote", "get-url", "origin"],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        if rem.returncode == 0:
+            repo_url = _normalizar_url_repo(rem.stdout)
+    except (OSError, subprocess.SubprocessError):
+        repo_url = None
+
+    if repo_url is None:
+        servidor = os.environ.get("GITHUB_SERVER_URL", "").rstrip("/")
+        repo_env = os.environ.get("GITHUB_REPOSITORY", "").strip("/")
+        if servidor and repo_env:
+            repo_url = f"{servidor}/{repo_env}"
+
+    return {
+        "sha": sha,
+        "corto": corto,
+        "fecha_iso": fecha_iso,
+        "fecha": fecha,
+        "url": f"{repo_url}/commit/{sha}" if repo_url else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1067,6 +1148,7 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
             "version": __version__,
             "hash_build": calcular_hash_build(theme, ejercicios, [p for p in (op.temas,) if p is not None]
                                               + [g.origen for g in guias]),
+            "commit": _info_ultimo_commit(op.banco),
         }
 
         if op.paquetes:

@@ -33,6 +33,7 @@ hr { border: 0; border-top: 1px solid var(--color-border); }
 .contenido { flex: 1; width: 100%; padding-top: 1.5rem; padding-bottom: 3rem; }
 .pie { border-top: 1px solid var(--color-border); color: var(--color-muted); font-size: .9rem; background: var(--color-surface); }
 .pie-interior { padding-top: 1rem; padding-bottom: 1rem; }
+.pie-meta { margin: .5rem 0 0; font-size: .85em; opacity: .85; }
 
 /* Portada */
 .portada { padding: 1rem 0 .5rem; }

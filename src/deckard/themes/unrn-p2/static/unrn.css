@@ -8,6 +8,7 @@ h1 { font-weight: 800; }
 h2 { border-bottom-color: color-mix(in srgb, var(--unrn-rojo, #eb2141) 35%, var(--color-border)); }
 .pie { background: var(--unrn-negro, #182031); color: #d7dae2; border-top: 4px solid var(--unrn-rojo, #eb2141); }
 .pie a { color: #ffffff; }
+.pie code { background: rgba(255, 255, 255, .12); color: inherit; }
 .pie-unrn { display: grid; gap: .25rem; padding: .5rem 0 .75rem 140px; position: relative; min-height: 60px; }
 .pie-unrn::before { content: ""; position: absolute; left: 0; top: .5rem; width: 122px; height: 56px;
   background: url("img/logo-unrn.svg") no-repeat left center / contain; }

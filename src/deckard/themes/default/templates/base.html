@@ -46,6 +46,12 @@
   {% else %}
     <p>{{ sitio.titulo }} · generado con deckard {{ sitio.version }}</p>
   {% endif %}
+  {% if sitio.commit %}
+    <p class="pie-meta">
+      Última actualización: <time datetime="{{ sitio.commit.fecha_iso }}">{{ sitio.commit.fecha }}</time> ·
+      commit {% if sitio.commit.url %}<a href="{{ sitio.commit.url }}"><code>{{ sitio.commit.corto }}</code></a>{% else %}<code>{{ sitio.commit.corto }}</code>{% endif %}
+    </p>
+  {% endif %}
   </div>
 </footer>
 <script src="{{ static_url }}/app.js?v={{ sitio.hash_build }}" defer></script>
