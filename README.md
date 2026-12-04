@@ -205,6 +205,30 @@ El build es atómico: se arma al lado de `--salida` y sólo la reemplaza si no h
 
 **Themes.** Un theme es `themes/<nombre>/` con `theme.yaml` (`schema_version: 1`, `nombre`, `version`, y opcionales `tokens_default`, `assets`, `css_extra`, `footer_html`, `titulo_sitio`, `descripcion_sitio`), `templates/` (`base.html`, `index.html`, `tema.html`, `guia.html`, `ejercicio.html`, `grafo_tematico.html`, `404.html`) y `static/` (`tokens.css`, `theme.css`, `pygments.css`, `app.js`, `vendor/`). Hereda de `default` archivo por archivo, así que alcanza con redefinir lo que cambia (`unrn-p1` y `unrn-p2`, el de Programación 2, sólo traen `tokens.css`, `unrn.css`, el logo, el pie y el título). `--theme` se busca como ruta, en `./themes/`, en `<banco>/../themes/`, en `~/.config/deckard/themes/` y entre los incluidos. `themes/` sólo lo usa `export html`; `templates/` sigue siendo de `deckard export <objetivo>`.
 
+## 🐍 Ejercicios Python (ingreso, con hijitus)
+
+Un ejercicio Python se reconoce por `solucion.py` o `starter.py` (o `lenguaje: python`; un banco entero, con
+`lenguaje: python` en la raíz de `temas.yaml`). El análisis propio de Python (casos, estilo, `verify`) es de
+[deckard-python](../deckard-python); el núcleo sólo carga, publica y enlaza.
+
+```text
+banco/<tema>/<id>/
+├── ejercicio.yaml        # lenguaje: python · hijitus: true (false para pseudocódigo o ejercicios de papel)
+├── enunciado.md
+├── solucion.py           # la solución de la cátedra (nunca va al .hijitus.md)
+└── starter.py            # el código inicial que abre hijitus, con huecos `___`
+```
+
+En el sitio (`export html`), con `repositorio:` en la raíz de `temas.yaml` y `sitios.hijitus` / `sitios.enunciados`:
+
+- Cada ejercicio con `hijitus: true` tiene `consignas/<tema>/<id>.hijitus.md`: consigna, pistas como
+  `<details>` e imágenes con dirección absoluta, con un front matter `clave: valor` (`banco`, `id`,
+  `titulo`, `pagina`, `repositorio`).
+- La página del ejercicio ofrece **▶ Abrir en hijitus** (`<hijitus>#consigna-url-texto=<.hijitus.md>&codigo=<starter.py>`,
+  el código comprimido como en hijitus) y **Ver en el repositorio** (`<repositorio>/tree/<rama>/<ruta>`).
+- El catálogo suma `hijitus` y `hijitus_md`; la ficha `<id>.json`, `hijitus_md` y `repositorio`.
+- No se generan `.ripkg`.
+
 ## ☕ Ejercicios Java y OOP (Programación 2)
 
 Un ejercicio Java es multiarchivo y se reconoce solo (fuentes `.java` en `solucion/`, `starter/` o `tests/`);

@@ -100,8 +100,8 @@ class DiagramaSpec(BaseModel):
 # Lenguajes y contratos OOP (Programación 2: Java)
 # ---------------------------------------------------------------------------
 
-Lenguaje = Literal["c", "java"]
-Toolchain = Literal["gcc", "javac", "gradle", "maven"]
+Lenguaje = Literal["c", "java", "python"]
+Toolchain = Literal["gcc", "javac", "gradle", "maven", "python"]
 TipoDeclaracion = Literal["class", "abstract class", "interface", "enum", "record"]
 Visibilidad = Literal["public", "protected", "package", "private"]
 ReglaArquitectura = Literal["dominio-sin-consola", "excepciones-catedra", "contratos-javadoc"]
@@ -109,8 +109,9 @@ ReglaArquitectura = Literal["dominio-sin-consola", "excepciones-catedra", "contr
 LENGUAJES: Dict[str, Dict[str, str]] = {
     "c": {"nombre": "C", "lexer": "c", "extension": ".c", "toolchain": "gcc"},
     "java": {"nombre": "Java", "lexer": "java", "extension": ".java", "toolchain": "javac"},
+    "python": {"nombre": "Python", "lexer": "python", "extension": ".py", "toolchain": "python"},
 }
-TOOLCHAINS_POR_LENGUAJE: Dict[str, tuple] = {"c": ("gcc",), "java": ("javac", "gradle", "maven")}
+TOOLCHAINS_POR_LENGUAJE: Dict[str, tuple] = {"c": ("gcc",), "java": ("javac", "gradle", "maven"), "python": ("python",)}
 
 
 def _visibilidad_java(v: str) -> str:
@@ -328,8 +329,9 @@ class Ejercicio(BaseModel):
 
     # Lenguaje y toolchain (Programación 2: Java). Sin `lenguaje`, el cargador lo infiere de los
     # archivos (`.java` en solucion/, starter/ o tests/) y si no hay, es C.
-    lenguaje: Lenguaje = Field(default="c", description="c (por omisión) o java.")
-    toolchain: Optional[Toolchain] = Field(default=None, description="gcc (C), javac, gradle o maven (Java); por omisión gcc o javac.")
+    lenguaje: Lenguaje = Field(default="c", description="c (por omisión), java o python.")
+    toolchain: Optional[Toolchain] = Field(default=None, description="gcc (C), javac, gradle o maven (Java), python (Python); por omisión el del lenguaje.")
+    hijitus: bool = Field(default=True, description="Python: si el sitio ofrece «Abrir en hijitus» (false para pseudocódigo o ejercicios de papel).")
     version_jdk: Optional[int] = Field(default=None, ge=8, le=99, description="Versión de Java (`--release`), p. ej. 21.")
     contrato: Optional[ContratoOOP] = Field(default=None, description="Tipos, métodos y reglas de arquitectura (ejercicios OOP).")
 
@@ -352,6 +354,10 @@ class Ejercicio(BaseModel):
     @property
     def es_java(self) -> bool:
         return self.lenguaje == "java"
+
+    @property
+    def es_python(self) -> bool:
+        return self.lenguaje == "python"
 
     @property
     def herramienta(self) -> str:

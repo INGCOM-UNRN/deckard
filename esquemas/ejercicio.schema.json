@@ -1039,10 +1039,11 @@
     },
     "lenguaje": {
       "default": "c",
-      "description": "c (por omisión) o java.",
+      "description": "c (por omisión), java o python.",
       "enum": [
         "c",
-        "java"
+        "java",
+        "python"
       ],
       "title": "Lenguaje",
       "type": "string"
@@ -1054,7 +1055,8 @@
             "gcc",
             "javac",
             "gradle",
-            "maven"
+            "maven",
+            "python"
           ],
           "type": "string"
         },
@@ -1063,8 +1065,14 @@
         }
       ],
       "default": null,
-      "description": "gcc (C), javac, gradle o maven (Java); por omisión gcc o javac.",
+      "description": "gcc (C), javac, gradle o maven (Java), python (Python); por omisión el del lenguaje.",
       "title": "Toolchain"
+    },
+    "hijitus": {
+      "default": true,
+      "description": "Python: si el sitio ofrece «Abrir en hijitus» (false para pseudocódigo o ejercicios de papel).",
+      "title": "Hijitus",
+      "type": "boolean"
     },
     "version_jdk": {
       "anyOf": [

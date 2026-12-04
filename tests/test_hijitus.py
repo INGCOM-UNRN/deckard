@@ -1,0 +1,109 @@
+"""Ejercicios Python y la integración con hijitus: `.hijitus.md`, «Abrir en hijitus» y el catálogo."""
+
+import json
+import subprocess
+from pathlib import Path
+from urllib.parse import unquote
+
+import pytest
+import yaml
+
+from deckard.core.bank import cargar_ejercicio
+from deckard.core.hijitus import codificar_texto, consigna_hijitus_md, decodificar_texto, enlace_hijitus
+from deckard.core.sitio_html import OpcionesHtml, construir_sitio_html
+
+STARTER = 'n = int(input("Número: "))\nif ___:\n    print("par")\n'
+SOLUCION = 'n = int(input("Número: "))\nprint("par" if n % 2 == 0 else "impar")\n'
+
+
+def _python(dir_ej: Path, **extra) -> None:
+    dir_ej.mkdir(parents=True)
+    datos = dict(id=dir_ej.name, titulo="Par o impar", tema="condicionales", bloom=3, minutos_estimados=10,
+                 pistas=["Usá el resto: `n % 2`.", "Compará con 0."])
+    datos.update(extra)
+    (dir_ej / "ejercicio.yaml").write_text(yaml.safe_dump(datos, allow_unicode=True), encoding="utf-8")
+    (dir_ej / "enunciado.md").write_text("Leé un número e indicá si es **par**.\n\n![esquema](esquema.svg)\n", encoding="utf-8")
+    (dir_ej / "solucion.py").write_text(SOLUCION, encoding="utf-8")
+    (dir_ej / "starter.py").write_text(STARTER, encoding="utf-8")
+    (dir_ej / "esquema.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+
+
+@pytest.fixture()
+def repo(tmp_path) -> Path:
+    banco = tmp_path / "banco"
+    _python(banco / "condicionales" / "par-o-impar")
+    _python(banco / "condicionales" / "papel", titulo="En papel", hijitus=False)
+    (tmp_path / "temas.yaml").write_text(yaml.safe_dump({
+        "titulo": "Banco Python",
+        "lenguaje": "python",
+        "repositorio": "https://github.com/INGCOM-UNRN/enunciados-python",
+        "temas": {"condicionales": {"titulo": "Condicionales"}},
+        "sitios": {"enunciados": "https://ingcom-unrn.github.io/enunciados-python",
+                   "hijitus": "https://ingcom-unrn.github.io/hijitus/"},
+    }, allow_unicode=True), encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    return tmp_path
+
+
+def test_codificacion_compatible_con_share_ts():
+    texto = 'print("ñandú")\n' * 50
+    dato = codificar_texto(texto)
+    assert "=" not in dato and "+" not in dato and "/" not in dato
+    assert decodificar_texto(dato) == texto
+    # Lo mismo que hace hijitus al leer: DecompressionStream('deflate-raw') sobre base64url.
+    js = ("const b=Buffer.from(process.argv[1],'base64url');"
+          "new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')))"
+          ".text().then(t=>process.stdout.write(t))")
+    try:
+        out = subprocess.run(["node", "-e", js, dato], capture_output=True, text=True, check=True).stdout
+    except FileNotFoundError:
+        pytest.skip("node no está instalado")
+    assert out == texto
+
+
+def test_enlace_y_front_matter():
+    enlace = enlace_hijitus("https://h.example/#viejo", "https://b.example/c/x.hijitus.md", "x = 1\n")
+    assert enlace.startswith("https://h.example/#consigna-url-texto=https%3A%2F%2Fb.example%2Fc%2Fx.hijitus.md&codigo=")
+    assert decodificar_texto(enlace.split("codigo=", 1)[1]) == "x = 1\n"
+    md = consigna_hijitus_md("T", "Consigna.", ["P1"], {"id": "x", "titulo": "Dos\nlíneas", "entrega": None})
+    assert md.startswith("---\nid: x\ntitulo: Dos líneas\n---\n\n# T\n\nConsigna.\n")
+    assert "<details>\n<summary>Pista 1</summary>\n\nP1\n\n</details>" in md
+
+
+def test_carga_python(repo):
+    ej = cargar_ejercicio(repo / "banco" / "condicionales" / "par-o-impar")
+    assert ej.lenguaje == "python" and ej.es_python and ej.hijitus
+    assert ej.archivos_starter == {"starter.py": STARTER}
+    assert ej.archivos_solucion == {"solucion.py": SOLUCION}
+
+
+def test_sitio_python(repo):
+    res = construir_sitio_html(OpcionesHtml(banco=repo / "banco", salida=repo / "_build" / "html",
+                                            temas=repo / "temas.yaml", incluir_soluciones=False))
+    assert res.publicado, res.como_json()
+    sal = repo / "_build" / "html"
+    base = "https://ingcom-unrn.github.io/enunciados-python"
+    md = (sal / "consignas/condicionales/par-o-impar.hijitus.md").read_text(encoding="utf-8")
+    assert md.startswith("---\nbanco: enunciados-python\nid: par-o-impar\ntitulo: Par o impar\n"
+                         f"pagina: {base}/consignas/condicionales/par-o-impar.html\n"
+                         "repositorio: https://github.com/INGCOM-UNRN/enunciados-python/tree/main/banco/condicionales/par-o-impar\n---\n")
+    assert f"]({base}/assets/ejercicios/par-o-impar/esquema.svg)" in md
+    assert "<summary>Pista 2</summary>" in md and "% 2 == 0" not in md  # pistas sí, solución no
+    assert not (sal / "consignas/condicionales/papel.hijitus.md").exists()
+    assert not (sal / "paquetes/par-o-impar.ripkg").exists()
+
+    html = (sal / "consignas/condicionales/par-o-impar.html").read_text(encoding="utf-8")
+    assert "▶ Abrir en hijitus" in html and "Ver en el repositorio" in html and "python3 par-o-impar.py" in html
+    enlace = html.split('href="https://ingcom-unrn.github.io/hijitus/#', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+    partes = dict(p.split("=", 1) for p in enlace.split("&"))
+    assert unquote(partes["consigna-url-texto"]) == f"{base}/consignas/condicionales/par-o-impar.hijitus.md"
+    assert decodificar_texto(partes["codigo"]) == STARTER
+    assert "Abrir en hijitus" not in (sal / "consignas/condicionales/papel.html").read_text(encoding="utf-8")
+
+    cat = {e["id"]: e for e in json.loads((sal / "paquetes/catalogo.json").read_text(encoding="utf-8"))["ejercicios"]}
+    assert cat["par-o-impar"]["hijitus"] is True
+    assert cat["par-o-impar"]["hijitus_md"] == "consignas/condicionales/par-o-impar.hijitus.md"
+    assert cat["papel"]["hijitus"] is False and "hijitus_md" not in cat["papel"]
+    ficha = json.loads((sal / "consignas/condicionales/par-o-impar.json").read_text(encoding="utf-8"))
+    assert ficha["lenguaje"] == "python" and ficha["archivos_solucion"] is None
+    assert ficha["archivos_starter"] == {"starter.py": STARTER}

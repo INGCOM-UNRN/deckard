@@ -672,6 +672,8 @@ def empaquetar_publicables(ejercicios: List[EjercicioSitio], salida: Path) -> Tu
     hechos: Dict[str, Path] = {}
     fallidos: List[Tuple[str, str]] = []
     for e in ejercicios:
+        if e.ejercicio.es_python:
+            continue  # Python no usa .ripkg: se trabaja en hijitus (y se verifica con deckard-python).
         destino = salida / e.ripkg
         try:
             empaquetar_ejercicio(e.dir, out_path=destino, include_hidden=False)
@@ -788,6 +790,8 @@ def verificar_paquetes(catalogo: Dict[str, Any], dir_paquetes: Path) -> List[Tup
     problemas: List[Tuple[str, str]] = []
     for entrada in catalogo.get("ejercicios", []):
         eid, info = entrada["id"], entrada.get("ripkg")
+        if not info and entrada.get("lenguaje") == "python":
+            continue  # Python no lleva .ripkg (empaquetar_publicables lo saltea)
         if not info:
             problemas.append((eid, "sin paquete"))
             continue

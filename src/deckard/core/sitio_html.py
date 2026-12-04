@@ -44,6 +44,7 @@ from deckard.core.diagramas_sitio import (
 )
 from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
+from deckard.core.hijitus import consigna_hijitus_md, enlace_hijitus, url_repositorio
 from deckard.core.init_tests import generar_suite_tests_c
 from deckard.core.markdown_html import (
     ResultadoMarkdownHtml,
@@ -96,6 +97,8 @@ DESCRIPCIONES_POR_LENGUAJE: Dict[str, str] = {
           "para verificarlos en tu máquina con `ripley`."),
     "java": ("Ejercicios prácticos de Java y programación orientada a objetos, con sus suites JUnit, "
              "pistas progresivas y el código inicial de cada práctica."),
+    "python": ("Ejercicios de Python con pistas progresivas, para resolver en el navegador con hijitus, "
+               "en texto o con bloques."),
 }
 
 DIR_ASSETS = "assets"
@@ -313,7 +316,18 @@ def leer_config_sitio(temas: Optional[Path]) -> Dict[str, Any]:
         return {}
     if not isinstance(datos, dict):
         return {}
-    return {k: datos[k] for k in ("titulo", "descripcion", "lenguaje", "facetas") if datos.get(k) is not None}
+    return {k: datos[k] for k in ("titulo", "descripcion", "lenguaje", "facetas", "repositorio", "rama")
+            if datos.get(k) is not None}
+
+
+def _raiz_git(banco: Path) -> Optional[Path]:
+    """La raíz del repositorio git que contiene `banco` (para las rutas de «Ver en el repositorio»)."""
+    try:
+        res = subprocess.run(["git", "-C", os.fspath(banco), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, check=False, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return Path(res.stdout.strip()).resolve() if res.returncode == 0 and res.stdout.strip() else None
 
 
 def facetas_configuradas(config: Dict[str, Any], origen: str = "temas.yaml") -> List[Dict[str, str]]:
@@ -537,6 +551,10 @@ class _Constructor:
         self.todos: Dict[str, Any] = {}             # todos los ejercicios cargados (para relaciones y cadenas)
         self.facetas: List[Dict[str, str]] = []
         self.paginas_ayuda: Dict[Path, str] = {}   # archivo .md de ayuda → su página en el sitio
+        self.repositorio: Optional[str] = None      # URL del repositorio del banco (temas.yaml `repositorio`)
+        self.rama = "main"
+        self.banco_id = ""                          # nombre del banco en hijitus (último tramo del repositorio)
+        self.raiz_repo: Path = op.banco.resolve().parent  # contra qué se calculan las rutas del repositorio
 
     # ---- utilidades --------------------------------------------------------
     def _faltan_svgs(self, pagina: str, faltantes: List[DiagramaFaltante], fuentes: List[Path]) -> None:
@@ -654,6 +672,68 @@ class _Constructor:
             "lenguaje": ej.lenguaje,
             "lenguaje_nombre": ej.lenguaje_nombre,
         }
+
+    def _hijitus_md(self, e: EjercicioSitio) -> Optional[str]:
+        """Ruta (relativa a la salida) del `.hijitus.md` de un ejercicio Python que se trabaja en hijitus."""
+        ej = e.ejercicio
+        return _sin_ext(pagina_ejercicio_html(e)) + ".hijitus.md" if ej.es_python and ej.hijitus else None
+
+    def _repo_href(self, e: EjercicioSitio) -> Optional[str]:
+        if not self.repositorio:
+            return None
+        try:
+            rel = e.dir.resolve().relative_to(self.raiz_repo).as_posix()
+        except ValueError:
+            return None
+        return url_repositorio(self.repositorio, rel, self.rama)
+
+    def _hijitus_href(self, e: EjercicioSitio) -> Optional[str]:
+        """«Abrir en hijitus»: necesita `sitios.hijitus` y la URL publicada del banco (`sitios.enunciados`),
+        porque hijitus baja la consigna desde otra página."""
+        md = self._hijitus_md(e)
+        base_hijitus = self.temario.sitios.get("hijitus")
+        base = self.temario.sitios.get("enunciados")
+        if not (md and base_hijitus and base):
+            return None
+        starter = e.ejercicio.archivos_starter.get("starter.py", "")
+        return enlace_hijitus(base_hijitus, f"{base.rstrip('/')}/{md}", starter)
+
+    def hijitus_ejercicio(self, e: EjercicioSitio) -> None:
+        """Escribe `<id>.hijitus.md`: la consigna para el panel de hijitus, con sus pistas y sin la solución."""
+        md_rel = self._hijitus_md(e)
+        if md_rel is None:
+            return
+        ej = e.ejercicio
+        pagina = pagina_ejercicio_html(e)
+        base = self.temario.sitios.get("enunciados")
+        texto = consigna_hijitus_md(ej.titulo, desplegar_contratos(ej.enunciado_md), list(ej.pistas), {
+            "banco": self.banco_id,
+            "id": ej.id,
+            "titulo": ej.titulo,
+            "pagina": url_enunciados_html(base, pagina) if base else None,
+            "repositorio": self._repo_href(e),
+        })
+        # Diagramas (dibu, estructuras) como SVG; con la URL publicada, las imágenes van con dirección
+        # absoluta, porque hijitus las resuelve desde otro origen.
+        diag = publicar_diagramas_html(texto, [e.dir], self.tmp / DIR_DIAGRAMAS,
+                                       f"{base.rstrip('/')}/{DIR_DIAGRAMAS}" if base else _rel(DIR_DIAGRAMAS, md_rel))
+        texto = diag.markdown
+
+        def imagen(m: re.Match) -> str:
+            src = m.group("src")
+            if _es_externo(src) or f"{DIR_DIAGRAMAS}/" in src:
+                return m.group(0)
+            origen = (e.dir / src).resolve()
+            if not origen.is_file():
+                return m.group(0)
+            destino = self._copiar_asset_ejercicio(e, origen)
+            url = f"{base.rstrip('/')}/{destino}" if base else _rel(destino, md_rel)
+            return m.group(1) + url + m.group(3)
+
+        texto = normalizar_desplegables_md(_IMAGEN_MD.sub(imagen, texto))
+        destino = self.tmp / md_rel
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(texto, encoding="utf-8")
 
     def _ref_ejercicio(self, eid: str, pagina: str) -> Dict[str, Any]:
         destino = self.por_id.get(eid)
@@ -774,11 +854,14 @@ class _Constructor:
             "solucion_html": (resaltar(ej.solucion_c, ej.lexer) if (ej.solucion_c or "").strip() else None) if visible else None,
             # Multiarchivo (Java): una pestaña por archivo, con la ruta de paquete.
             "solucion_archivos": _archivos_codigo(ej.archivos_solucion, ej.lexer) if visible else [],
-            "starter_archivos": _archivos_codigo(ej.archivos_starter, ej.lexer) if ej.es_java else [],
+            "starter_archivos": _archivos_codigo(ej.archivos_starter, ej.lexer) if (ej.es_java or ej.es_python) else [],
             "contrato": self._contrato(ej),
             "toolchain": ej.herramienta,
             "version_jdk": ej.version_jdk,
-            "comando": f"ripley run {ej.id}.ripkg" if not ej.es_java else ("mvn test" if ej.herramienta == "maven" else "gradle test"),
+            "comando": (f"python3 {ej.id}.py" if ej.es_python else f"ripley run {ej.id}.ripkg" if not ej.es_java
+                        else ("mvn test" if ej.herramienta == "maven" else "gradle test")),
+            "hijitus_href": self._hijitus_href(e),
+            "repo_href": self._repo_href(e),
             "relaciones": self._relaciones_ctx(ej.id, pagina),
             "cadena_base": [self._ref_ejercicio(i, pagina) for i in cadena_base(ej.id, self.todos)],
             "ayuda": self._ayuda_ctx(e, pagina),
@@ -796,6 +879,7 @@ class _Constructor:
         if self.op.md:
             self.md_ejercicio(e)
         self.json_ejercicio(e, cabecera)
+        self.hijitus_ejercicio(e)
 
     def _tests_c_ejercicio(
         self,
@@ -890,6 +974,8 @@ class _Constructor:
             "ayuda": self._ayuda_ctx(e, pagina),
             "html": pagina,
             "md": _sin_ext(pagina) + ".md" if self.op.md else None,
+            "hijitus_md": self._hijitus_md(e),
+            "repositorio": self._repo_href(e),
         })
         entrada = {"formato": FORMATO_FICHA, **{k: v for k, v in entrada.items() if k != "formato"}}
         destino = self.tmp / (_sin_ext(pagina) + ".json")
@@ -1024,6 +1110,10 @@ class _Constructor:
                 entrada[faceta["campo"]] = _valor(getattr(ej, faceta["campo"], None))
             if ej.lenguaje != "c":
                 entrada["lenguaje"] = ej.lenguaje
+            if ej.es_python:  # lo que hijitus necesita para sus guías (docs de hijitus, banco-ejercicios §4.1)
+                entrada["hijitus"] = bool(ej.hijitus)
+                if (md := self._hijitus_md(e)) is not None:
+                    entrada["hijitus_md"] = md
             if ej.relaciones:  # sólo las declaradas; las inversas se derivan del mismo catálogo
                 entrada["relaciones"] = [{"tipo": r.tipo, "ejercicio": r.ejercicio} for r in ej.relaciones]
             ejercicios.append(entrada)
@@ -1131,6 +1221,12 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
         c.por_id = {e.ejercicio.id: e for e in ejercicios}
         config = leer_config_sitio(op.temas)
         c.facetas = facetas_configuradas(config)
+        repositorio = config.get("repositorio")
+        if repositorio:
+            c.repositorio = str(repositorio).rstrip("/")
+            c.rama = str(config.get("rama") or "main")
+            c.raiz_repo = _raiz_git(op.banco) or op.banco.resolve().parent
+        c.banco_id = (c.repositorio.rsplit("/", 1)[-1] if c.repositorio else c.raiz_repo.name)
         c.todos = {e.ejercicio.id: e.ejercicio for e in ejercicios}
         c.relaciones = grafo_relaciones(c.todos.values())
         conteo_lenguajes: Dict[str, int] = {}
@@ -1143,7 +1239,7 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
             "descripcion": descripcion,
             "descripcion_html": renderizar_inline_html(descripcion),
             "lenguaje": lenguaje,
-            "lenguaje_nombre": {"c": "C", "java": "Java"}.get(lenguaje, lenguaje),
+            "lenguaje_nombre": {"c": "C", "java": "Java", "python": "Python"}.get(lenguaje, lenguaje),
             "facetas": c.facetas,
             "version": __version__,
             "hash_build": calcular_hash_build(theme, ejercicios, [p for p in (op.temas,) if p is not None]

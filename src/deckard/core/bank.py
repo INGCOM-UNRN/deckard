@@ -20,6 +20,9 @@ ARCHIVO_EJERCICIO = "ejercicio.yaml"
 DIR_SOLUCION = "solucion"
 DIR_STARTER = "starter"
 DIR_TESTS = "tests"
+# Ejercicios Python: un archivo de solución y uno de código inicial, en la carpeta del ejercicio.
+ARCHIVO_SOLUCION_PY = "solucion.py"
+ARCHIVO_STARTER_PY = "starter.py"
 MAX_BYTES_ARCHIVO = 512 * 1024
 _IGNORADOS = {".git", ".gradle", "build", "target", "out", ".idea", "__pycache__"}
 
@@ -64,8 +67,11 @@ def lenguaje_del_banco(dir_ej: Path) -> Optional[str]:
 
 
 def inferir_lenguaje(dir_ej: Path) -> str:
-    """El lenguaje de un ejercicio que no lo declara: `java` si trae fuentes `.java` (solucion/, starter/,
-    tests/ o src/); si no, el `lenguaje:` del temas.yaml del banco; si no, `c`."""
+    """El lenguaje de un ejercicio que no lo declara: `python` si trae `solucion.py` o `starter.py`; `java`
+    si trae fuentes `.java` (solucion/, starter/, tests/ o src/); si no, el `lenguaje:` del temas.yaml del
+    banco; si no, `c`."""
+    if (dir_ej / ARCHIVO_SOLUCION_PY).is_file() or (dir_ej / ARCHIVO_STARTER_PY).is_file():
+        return "python"
     for sub in (DIR_SOLUCION, DIR_STARTER, DIR_TESTS, "src"):
         d = dir_ej / sub
         if d.is_dir() and next(d.rglob("*.java"), None) is not None:
@@ -139,6 +145,11 @@ def cargar_ejercicio(dir_ejercicio: Path) -> Ejercicio:
     tests = leer_arbol(dir_ej / DIR_TESTS, (".java",))
     tests.update({f"src/test/java/{r}": c for r, c in leer_arbol(dir_ej / "src" / "test" / "java", (".java",)).items()})
     datos["archivos_tests"] = tests
+    # Python: solucion.py y starter.py, como árboles de un archivo (así se muestran con su nombre).
+    if datos["lenguaje"] == "python":
+        for nombre, clave in ((ARCHIVO_SOLUCION_PY, "archivos_solucion"), (ARCHIVO_STARTER_PY, "archivos_starter")):
+            if (dir_ej / nombre).is_file():
+                datos[clave] = {nombre: (dir_ej / nombre).read_text(encoding="utf-8"), **datos[clave]}
     try:
         return Ejercicio(**datos)
     except ValidationError as exc:

@@ -12,6 +12,10 @@
 </header>
 
 <section class="acciones" aria-label="Descargas">
+  {% if e.hijitus_href %}
+  <a class="boton" href="{{ e.hijitus_href }}" target="_blank" rel="noopener">▶ Abrir en hijitus</a>
+  {% endif %}
+  {% if e.repo_href %}<a class="boton boton-secundario" href="{{ e.repo_href }}">Ver en el repositorio</a>{% endif %}
   {% if e.ripkg_href %}
   <a class="boton" href="{{ e.ripkg_href }}" download>📦 Descargar {{ e.id }}.ripkg</a>
   {% endif %}

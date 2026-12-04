@@ -117,9 +117,11 @@ def _revisar_ejercicio(ej: Ejercicio, dir_ej: Path, banco: Path, temas: Optional
         if not (ej.enunciado_md or "").strip():
             h(ERROR, "falta-enunciado", "se publica pero no tiene enunciado")
         if not ej.tiene_solucion:
-            donde_sol = "en solucion/" if ej.es_java else "(solucion.c)"
+            donde_sol = "en solucion/" if ej.es_java else "(solucion.py)" if ej.es_python else "(solucion.c)"
             h(AVISO, "falta-solucion", f"se publica sin solución de la cátedra {donde_sol}")
-        if not ej.es_java:
+        if ej.es_python:
+            pass  # El análisis de Python es de deckard-python (fase 3 del banco de Python).
+        elif not ej.es_java:
             relleno = funciones_de_relleno(ej.solucion_c or "")
             if relleno:
                 h(AVISO, "solucion-relleno", f"{', '.join(sorted(relleno))} no resuelve la consigna: "

@@ -49,6 +49,10 @@ def verificar_ejercicio(
 
     if ej is not None and ej.es_java:
         return _verificar_java(dir_ejercicio, ej, timeout)
+    if ej is not None and ej.es_python:
+        # La semántica de los casos (sin los mensajes de input()) es la de deckard-python, que todavía
+        # no está disponible: no se corre ripley ni gcc sobre un .py.
+        return ResultadoVerify(ej.id, False, "Python: la verificación se hace con deckard-python, todavía no disponible.")
 
     detalle_fn = ""
     if ej and ej.tests_funciones:

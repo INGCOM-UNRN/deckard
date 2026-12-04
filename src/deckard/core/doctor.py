@@ -70,7 +70,7 @@ HERRAMIENTAS = [
 
 
 # Lo que exige cada lenguaje/toolchain del banco (el resto queda opcional).
-REQUERIDAS_POR_LENGUAJE: Dict[str, Set[str]] = {"c": {"gcc"}, "java": {"javac", "java"}}
+REQUERIDAS_POR_LENGUAJE: Dict[str, Set[str]] = {"c": {"gcc"}, "java": {"javac", "java"}, "python": {"python3"}}
 REQUERIDAS_POR_TOOLCHAIN: Dict[str, Set[str]] = {"gradle": {"gradle"}, "maven": {"mvn"}}
 
 
