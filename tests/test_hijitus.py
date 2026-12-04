@@ -49,9 +49,12 @@ def repo(tmp_path) -> Path:
         "lenguaje": "python",
         "repositorio": "https://github.com/INGCOM-UNRN/enunciados-python",
         "temas": {"condicionales": {"titulo": "Condicionales"}},
+        "unidades": [{"id": "u1", "titulo": "Unidad 1", "temas": ["condicionales"]}],
         "sitios": {"enunciados": "https://ingcom-unrn.github.io/enunciados-python",
                    "hijitus": "https://ingcom-unrn.github.io/hijitus/"},
     }, allow_unicode=True), encoding="utf-8")
+    (tmp_path / "guias").mkdir()
+    (tmp_path / "guias" / "g1.yaml").write_text(yaml.safe_dump({"nombre": "Guía 1", "ejercicios": ["par-o-impar"]}), encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     return tmp_path
 
@@ -96,12 +99,12 @@ def test_carga_python(repo):
 
 def test_sitio_python(repo):
     res = construir_sitio_html(OpcionesHtml(banco=repo / "banco", salida=repo / "_build" / "html",
-                                            temas=repo / "temas.yaml", incluir_soluciones=False))
+                                            temas=repo / "temas.yaml", dir_guias=repo / "guias", incluir_soluciones=False))
     assert res.publicado, res.como_json()
     sal = repo / "_build" / "html"
     base = "https://ingcom-unrn.github.io/enunciados-python"
     md = (sal / "consignas/condicionales/par-o-impar.hijitus.md").read_text(encoding="utf-8")
-    assert md.startswith("---\nbanco: enunciados-python\nid: par-o-impar\ntitulo: Par o impar\n"
+    assert md.startswith(f"---\nbanco: enunciados-python\nsitio: {base}/\nid: par-o-impar\ntitulo: Par o impar\n"
                          f"pagina: {base}/consignas/condicionales/par-o-impar.html\n"
                          "repositorio: https://github.com/INGCOM-UNRN/enunciados-python/tree/main/banco/condicionales/par-o-impar\n---\n")
     assert f"]({base}/assets/ejercicios/par-o-impar/esquema.svg)" in md
@@ -119,7 +122,13 @@ def test_sitio_python(repo):
     assert decodificar_texto(partes["codigo"]) == STARTER
     assert "Abrir en hijitus" not in (sal / "consignas/condicionales/papel.html").read_text(encoding="utf-8")
 
-    cat = {e["id"]: e for e in json.loads((sal / "paquetes/catalogo.json").read_text(encoding="utf-8"))["ejercicios"]}
+    catalogo = json.loads((sal / "paquetes/catalogo.json").read_text(encoding="utf-8"))
+    assert catalogo["banco"] == "enunciados-python" and catalogo["titulo"] == "Banco Python"
+    assert catalogo["unidades"] == [{"id": "u1", "titulo": "Unidad 1", "temas": ["condicionales"]}]
+    guia = (sal / "guias/g1.html").read_text(encoding="utf-8")
+    assert ('href="https://ingcom-unrn.github.io/hijitus/#banco=https%3A%2F%2Fingcom-unrn.github.io%2Fenunciados-python%2F'
+            '&amp;guia=g1"') in guia and "▶ Trabajar en hijitus" in guia
+    cat = {e["id"]: e for e in catalogo["ejercicios"]}
     assert cat["par-o-impar"]["hijitus"] is True
     assert cat["par-o-impar"]["hijitus_md"] == "consignas/condicionales/par-o-impar.hijitus.md"
     assert cat["papel"]["hijitus"] is False and "hijitus_md" not in cat["papel"]

@@ -222,11 +222,14 @@ banco/<tema>/<id>/
 En el sitio (`export html`), con `repositorio:` en la raíz de `temas.yaml` y `sitios.hijitus` / `sitios.enunciados`:
 
 - Cada ejercicio con `hijitus: true` tiene `consignas/<tema>/<id>.hijitus.md`: consigna, pistas como
-  `<details>` e imágenes con dirección absoluta, con un front matter `clave: valor` (`banco`, `id`,
+  `<details>` e imágenes con dirección absoluta, con un front matter `clave: valor` (`banco`, `sitio`, `id`,
   `titulo`, `pagina`, `repositorio`).
 - La página del ejercicio ofrece **▶ Abrir en hijitus** (`<hijitus>#consigna-url-texto=<.hijitus.md>&codigo=<starter.py>`,
   el código comprimido como en hijitus) y **Ver en el repositorio** (`<repositorio>/tree/<rama>/<ruta>`).
-- El catálogo suma `hijitus` y `hijitus_md`; la ficha `<id>.json`, `hijitus_md` y `repositorio`.
+- La página de cada guía con ejercicios para hijitus ofrece **▶ Trabajar en hijitus**
+  (`<hijitus>#banco=<raíz del sitio>&guia=<id>`): hijitus baja el catálogo y abre la guía.
+- El catálogo suma `banco`, `titulo` y `unidades` arriba, y `hijitus` y `hijitus_md` en cada ejercicio; la ficha
+  `<id>.json`, `hijitus_md` y `repositorio`. El front matter del `.hijitus.md` lleva también `sitio` (la raíz).
 - No se generan `.ripkg`.
 
 ## ☕ Ejercicios Java y OOP (Programación 2)

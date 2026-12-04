@@ -7,6 +7,9 @@
   <li><strong>Ejercicios:</strong> {{ ejercicios | length }}</li>
   <li><strong>Carga estimada:</strong> ~{{ guia.minutos_totales }} min</li>
 </ul>
+{% if guia.hijitus_href %}
+<p class="acciones"><a class="boton" href="{{ guia.hijitus_href }}" target="_blank" rel="noopener">▶ Trabajar en hijitus</a></p>
+{% endif %}
 {% if guia.descripcion_html %}<div class="guia-descripcion">{{ guia.descripcion_html | safe }}</div>{% endif %}
 <section class="seccion">
   <h2>Distribución por nivel de Bloom</h2>

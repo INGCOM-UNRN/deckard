@@ -44,7 +44,7 @@ from deckard.core.diagramas_sitio import (
 )
 from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
-from deckard.core.hijitus import consigna_hijitus_md, enlace_hijitus, figuras_a_imagenes, url_repositorio
+from deckard.core.hijitus import consigna_hijitus_md, enlace_guia_hijitus, enlace_hijitus, figuras_a_imagenes, url_repositorio
 from deckard.core.init_tests import generar_suite_tests_c
 from deckard.core.markdown_html import (
     ResultadoMarkdownHtml,
@@ -698,6 +698,14 @@ class _Constructor:
         starter = e.ejercicio.archivos_starter.get("starter.py", "")
         return enlace_hijitus(base_hijitus, f"{base.rstrip('/')}/{md}", starter)
 
+    def _hijitus_guia_href(self, g: GuiaSitio) -> Optional[str]:
+        """«Trabajar en hijitus» de una guía con algún ejercicio que se trabaja en hijitus."""
+        base_hijitus = self.temario.sitios.get("hijitus")
+        base = self.temario.sitios.get("enunciados")
+        if not (base_hijitus and base and any(self._hijitus_md(e) for e in g.ejercicios)):
+            return None
+        return enlace_guia_hijitus(base_hijitus, base, g.slug)
+
     def hijitus_ejercicio(self, e: EjercicioSitio) -> None:
         """Escribe `<id>.hijitus.md`: la consigna para el panel de hijitus, con sus pistas y sin la solución."""
         md_rel = self._hijitus_md(e)
@@ -708,6 +716,7 @@ class _Constructor:
         base = self.temario.sitios.get("enunciados")
         texto = consigna_hijitus_md(ej.titulo, desplegar_contratos(ej.enunciado_md), list(ej.pistas), {
             "banco": self.banco_id,
+            "sitio": f"{base.rstrip('/')}/" if base else None,
             "id": ej.id,
             "titulo": ej.titulo,
             "pagina": url_enunciados_html(base, pagina) if base else None,
@@ -1010,6 +1019,7 @@ class _Constructor:
             "minutos_totales": sum(e.ejercicio.minutos_estimados for e in g.ejercicios),
             "distribucion_bloom": distribucion_bloom(g),
             "faltantes": list(g.faltantes),
+            "hijitus_href": self._hijitus_guia_href(g),
         }
         ctx["ejercicios"] = [self._resumen_ejercicio(e, pagina) for e in g.ejercicios]
         self._escribir(pagina, "guia.html", ctx)
@@ -1120,6 +1130,10 @@ class _Constructor:
         catalogo = {
             "formato": FORMATO_CATALOGO_HTML,
             "generado": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            # Para hijitus (sus guías): el nombre del banco, el título del sitio y las unidades.
+            "banco": self.banco_id,
+            "titulo": self.sitio_ctx.get("titulo"),
+            "unidades": [{"id": u.id, "titulo": u.titulo, "temas": list(u.temas)} for u in self.temario.unidades],
             "totales": {
                 "ejercicios": len(self.ejercicios),
                 "guias": len(self.guias),

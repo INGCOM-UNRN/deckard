@@ -19,7 +19,7 @@ from typing import Dict, List, Optional
 from urllib.parse import quote
 
 #: Claves del front matter que entiende hijitus (las demás las ignora).
-CLAVES_FRONT_MATTER = ("banco", "id", "titulo", "pagina", "repositorio", "entrega")
+CLAVES_FRONT_MATTER = ("banco", "sitio", "id", "titulo", "pagina", "repositorio", "entrega")
 
 
 def codificar_texto(texto: str) -> str:
@@ -41,6 +41,13 @@ def enlace_hijitus(base_hijitus: str, url_consigna: str, codigo: str = "") -> st
     if codigo:
         partes.append(f"codigo={codificar_texto(codigo)}")
     return f"{base_hijitus.split('#', 1)[0]}#{'&'.join(partes)}"
+
+
+def enlace_guia_hijitus(base_hijitus: str, raiz_sitio: str, guia: str) -> str:
+    """«Trabajar en hijitus» de una guía: la raíz del sitio (hijitus baja de ahí `paquetes/catalogo.json`)
+    y el id de la guía, en texto plano."""
+    return (f"{base_hijitus.split('#', 1)[0]}#banco={quote(raiz_sitio.rstrip('/') + '/', safe='')}"
+            f"&guia={quote(guia, safe='')}")
 
 
 def url_repositorio(repositorio: str, ruta: str, rama: str = "main") -> str:
@@ -85,5 +92,5 @@ def consigna_hijitus_md(titulo: str, enunciado: str, pistas: List[str], meta: Di
 
 __all__ = [
     "CLAVES_FRONT_MATTER", "codificar_texto", "consigna_hijitus_md", "decodificar_texto",
-    "enlace_hijitus", "figuras_a_imagenes", "url_repositorio",
+    "enlace_guia_hijitus", "enlace_hijitus", "figuras_a_imagenes", "url_repositorio",
 ]
