@@ -151,7 +151,18 @@ class TemaEnApunte:
     ejercicios: List[EnlaceEjercicio]
 
 
-def bloque_seealso(temas: List[TemaEnApunte]) -> str:
+PIE_RIPKG = ("Cada ejercicio trae su paquete `.ripkg` con los casos de prueba: descargalo desde la página del\n"
+             "ejercicio y verificá tu solución con `ripley run <ejercicio>.ripkg`.")
+
+
+def pie_hijitus(url_hijitus: Optional[str]) -> str:
+    """El pie del bloque en un banco de Python: los ejercicios se resuelven en hijitus."""
+    hijitus = f"[hijitus]({url_hijitus})" if url_hijitus else "hijitus"
+    return (f"Desde la página de cada ejercicio, «▶ Abrir en hijitus» lo abre en {hijitus}, el entorno del curso:\n"
+            "ahí lo resolvés en texto o con bloques, y lo ejecutás y depurás paso a paso.")
+
+
+def bloque_seealso(temas: List[TemaEnApunte], pie: str = PIE_RIPKG) -> str:
     """El bloque que va en una página del apunte, con sus marcas."""
     lineas = [
         MARCA_INICIO + " (generado: no editar a mano)",
@@ -163,8 +174,7 @@ def bloque_seealso(temas: List[TemaEnApunte]) -> str:
             lineas.append(f"  - [{e.titulo}]({e.url}) · B{e.bloom} · ~{e.minutos} min")
     lineas += [
         "",
-        "Cada ejercicio trae su paquete `.ripkg` con los casos de prueba: descargalo desde la página del",
-        "ejercicio y verificá tu solución con `ripley run <ejercicio>.ripkg`.",
+        *pie.split("\n"),
         ":::",
         MARCA_FIN,
         "",

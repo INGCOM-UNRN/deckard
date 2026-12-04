@@ -90,6 +90,7 @@ def exportar_apunte(
     temas: Optional[Path] = typer.Option(None, "--temas", help=f"temas.yaml con `apunte` por tema y `sitios` (por omisión <banco>/../{ARCHIVO_TEMAS})."),
     ejercicios: int = typer.Option(EJERCICIOS_POR_BLOQUE, "--ejercicios", min=0, help="Ejercicios destacados por tema en cada bloque."),
     verificar: bool = typer.Option(False, "--verificar", help="No escribir: salir con 1 si algún bloque está desactualizado (para CI)."),
+    html: Optional[bool] = typer.Option(None, "--html/--myst", help="Enlazar al sitio de `export html` o al MyST (por omisión, HTML en un banco de Python y MyST en los demás)."),
 ) -> None:
     """Escribe en las páginas del apunte el bloque «Ejercicios para practicar» de sus temas.
 
@@ -100,7 +101,7 @@ def exportar_apunte(
     """
     ruta_temas = temas if temas is not None else banco.parent / ARCHIVO_TEMAS
     try:
-        plan = planificar_apunte(banco, ruta_temas, apunte, ejercicios)
+        plan = planificar_apunte(banco, ruta_temas, apunte, ejercicios, html)
     except SitioError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc

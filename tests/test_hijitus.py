@@ -200,3 +200,20 @@ def test_lint_python_en_el_sitio(repo):
     reglas = {(h.donde, h.regla) for h in revisar_banco(repo / "banco", repo / "temas.yaml").hallazgos}
     assert not any(e.endswith("papel") for e, _ in reglas), reglas
     assert any(e.endswith("par-o-impar") and r == "sin-pruebas" for e, r in reglas), reglas
+
+
+def test_export_apunte_python(repo):
+    from deckard.core.sitio import planificar_apunte
+
+    apunte = repo / "apunte"
+    apunte.mkdir()
+    temas = yaml.safe_load((repo / "temas.yaml").read_text(encoding="utf-8"))
+    temas["temas"]["condicionales"]["apunte"] = ["2_control.md"]
+    (repo / "temas.yaml").write_text(yaml.safe_dump(temas, allow_unicode=True), encoding="utf-8")
+    plan = planificar_apunte(repo / "banco", repo / "temas.yaml", apunte)
+    bloque = plan.bloques["2_control.md"]
+    base = "https://ingcom-unrn.github.io/enunciados-python"
+    assert f"({base}/consignas/condicionales/par-o-impar.html)" in bloque
+    assert f"({base}/consignas/condicionales/tema-condicionales.html)" in bloque
+    assert "[hijitus](https://ingcom-unrn.github.io/hijitus/)" in bloque and ".ripkg" not in bloque
+    assert f"({base}/par-o-impar)" in planificar_apunte(repo / "banco", repo / "temas.yaml", apunte, html=False).bloques["2_control.md"]

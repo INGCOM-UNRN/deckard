@@ -28,13 +28,16 @@ from deckard.core.export import renderizar_ejercicio_md, renderizar_guia_md
 from deckard.core.guides import cargar_yaml_guia
 from deckard.core.models import Ejercicio
 from deckard.core.trazabilidad import (
+    PIE_RIPKG,
     EnlaceEjercicio,
     SitioApunte,
     TemaEnApunte,
     bloque_seealso,
     paginas_con_bloque,
+    pie_hijitus,
     sitio_apunte,
     url_enunciados,
+    url_enunciados_html,
 )
 
 ARCHIVO_TEMAS = "temas.yaml"
@@ -303,8 +306,12 @@ def _rel(destino: str, desde_pagina: str) -> str:
     return Path(os.path.relpath(destino, os.path.dirname(desde_pagina) or ".")).as_posix()
 
 
-def _orden_en_tema(e: EjercicioSitio) -> Tuple[int, int, str]:
-    return (int(e.ejercicio.bloom), e.ejercicio.minutos_estimados, e.ejercicio.id)
+_DIFICULTAD = {"inicial": 0, "intermedia": 1, "avanzada": 2, "desafio": 3}
+
+
+def _orden_en_tema(e: EjercicioSitio) -> Tuple[int, int, int, str]:
+    return (int(e.ejercicio.bloom), _DIFICULTAD.get(str(e.ejercicio.dificultad or ""), 1),
+            e.ejercicio.minutos_estimados, e.ejercicio.id)
 
 
 def _por_tema(ejercicios: List[EjercicioSitio]) -> Dict[str, List[EjercicioSitio]]:
@@ -938,13 +945,21 @@ def _destacados(lista: List[EjercicioSitio], cantidad: int) -> List[EjercicioSit
     return sorted(lista, key=lambda e: (not e.ejercicio.verificado, *_orden_en_tema(e)))[:cantidad]
 
 
-def planificar_apunte(banco: Path, temas: Path, dir_apunte: Path, cantidad: int = 5) -> PlanApunte:
-    """Qué bloque de ejercicios va en cada página del apunte, según el `apunte` de cada tema."""
+def planificar_apunte(banco: Path, temas: Path, dir_apunte: Path, cantidad: int = 5, html: Optional[bool] = None) -> PlanApunte:
+    """Qué bloque de ejercicios va en cada página del apunte, según el `apunte` de cada tema.
+
+    Con `html`, los enlaces son los del sitio de `export html` (`consignas/<tema>/<id>.html`); sin él,
+    los slugs del sitio MyST. Por omisión, `html` en un banco de Python (que solo se publica en HTML).
+    """
     temario = cargar_temario(temas)
     base = temario.sitios.get("enunciados")
     if not base:
         raise SitioError(f"{temas}: falta `sitios.enunciados` (la URL publicada del banco) para enlazar desde el apunte.")
-    por_tema = _por_tema(cargar_banco_sitio(banco).publicables)
+    publicables = cargar_banco_sitio(banco).publicables
+    python = bool(publicables) and all(e.ejercicio.es_python for e in publicables)
+    url = url_enunciados_html if (python if html is None else html) else url_enunciados
+    pie = pie_hijitus(temario.sitios.get("hijitus")) if python else PIE_RIPKG
+    por_tema = _por_tema(publicables)
 
     por_pagina: Dict[str, List[TemaEnApunte]] = defaultdict(list)
     for tema, paginas in temario.apunte.items():
@@ -954,15 +969,15 @@ def planificar_apunte(banco: Path, temas: Path, dir_apunte: Path, cantidad: int 
         entrada = TemaEnApunte(
             tema=tema,
             titulo=temario.titulo(tema),
-            url=url_enunciados(base, pagina_tema(tema)),
+            url=url(base, pagina_tema(tema)),
             total=len(lista),
-            ejercicios=[EnlaceEjercicio(e.ejercicio.titulo, url_enunciados(base, e.pagina), int(e.ejercicio.bloom),
+            ejercicios=[EnlaceEjercicio(e.ejercicio.titulo, url(base, e.pagina), int(e.ejercicio.bloom),
                                         e.ejercicio.minutos_estimados) for e in _destacados(lista, cantidad)],
         )
         for ruta in dict.fromkeys(r.partition("#")[0] for r in paginas):
             por_pagina[ruta].append(entrada)
 
-    bloques = {ruta: bloque_seealso(temas_pag) for ruta, temas_pag in por_pagina.items()}
+    bloques = {ruta: bloque_seealso(temas_pag, pie) for ruta, temas_pag in por_pagina.items()}
     return PlanApunte(
         bloques=bloques,
         sobrantes=[r for r in paginas_con_bloque(dir_apunte) if r not in bloques],
