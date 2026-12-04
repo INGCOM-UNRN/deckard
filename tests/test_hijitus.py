@@ -135,3 +135,56 @@ def test_sitio_python(repo):
     ficha = json.loads((sal / "consignas/condicionales/par-o-impar.json").read_text(encoding="utf-8"))
     assert ficha["lenguaje"] == "python" and ficha["archivos_solucion"] is None
     assert ficha["archivos_starter"] == {"starter.py": STARTER}
+
+
+def _casos(dir_ej: Path, casos: dict) -> None:
+    (dir_ej / "tests" / "ocultos").mkdir(parents=True, exist_ok=True)
+    for nombre, (ent, sal) in casos.items():
+        destino = dir_ej / "tests" / nombre
+        destino.with_suffix(".in").write_text(ent, encoding="utf-8")
+        destino.with_suffix(".out").write_text(sal, encoding="utf-8")
+
+
+def test_ficha_casos_y_explicacion(repo):
+    d = repo / "banco" / "condicionales" / "par-o-impar"
+    _casos(d, {"01_par": ("4\n", "par\n"), "ocultos/01_oculto": ("6\n", "par\n")})
+    (d / "explicacion.md").write_text("El resto de dividir por 2 es **0** en los pares.\n", encoding="utf-8")
+    with (d / "ejercicio.yaml").open("a", encoding="utf-8") as f:
+        f.write("comparar: numeros\n")
+    ej = cargar_ejercicio(d)
+    assert ej.comparar == "numeros" and "resto" in ej.explicacion_md
+    sal = repo / "_build" / "html"
+    res = construir_sitio_html(OpcionesHtml(banco=repo / "banco", salida=sal, temas=repo / "temas.yaml", dir_guias=repo / "guias"))
+    assert res.publicado, res.como_json()
+    ficha = json.loads((sal / "consignas/condicionales/par-o-impar.json").read_text(encoding="utf-8"))
+    assert ficha["comparar"] == "numeros"
+    assert ficha["casos"] == [{"nombre": "01_par", "entrada": "4\n", "salida": "par\n"}]  # sin los ocultos
+    html = (sal / "consignas/condicionales/par-o-impar.html").read_text(encoding="utf-8")
+    assert '<div class="explicacion">' in html and "<strong>0</strong>" in html
+    md = (sal / "consignas/condicionales/par-o-impar.hijitus.md").read_text(encoding="utf-8")
+    assert "resto de dividir" not in md  # la explicación nunca va a hijitus
+
+
+def test_verify_python(repo, monkeypatch, tmp_path):
+    from deckard.core import verify
+
+    d = repo / "banco" / "condicionales" / "par-o-impar"
+    papel = repo / "banco" / "condicionales" / "papel"
+    (papel / "solucion.py").unlink()
+    assert verify.verificar_ejercicio(papel).ok  # se resuelve en el sitio
+    assert "sin casos" in verify.verificar_ejercicio(d).detalle
+    _casos(d, {"01_par": ("4\n", "par\n"), "02_impar": ("3\n", "impar\n")})
+    # Un deckard-python de mentira: lo que importa es cómo se lo llama y cómo se lee su JSON.
+    falso = tmp_path / "dp.py"
+    falso.write_text(
+        "import json, sys\n"
+        "assert sys.argv[1:3] == ['casos', sys.argv[2]] and '--json' in sys.argv and '--ocultos' in sys.argv\n"
+        "malo = 'malo' in open(sys.argv[2] + '/solucion.py').read()\n"
+        "print(json.dumps({'schema_version': 1, 'ok': not malo, 'error': None, 'total': 2, 'bien': 1 if malo else 2,\n"
+        "  'casos': [{'nombre': '01_par', 'veredicto': 'ok'}, {'nombre': '02_impar', 'veredicto': 'distinto' if malo else 'ok', 'error': None}]}))\n")
+    monkeypatch.setenv("DECKARD_PYTHON", f"python3 {falso}")
+    r = verify.verificar_ejercicio(d)
+    assert r.ok and r.detalle == "2/2 casos (deckard-python)"
+    (d / "solucion.py").write_text("print('malo')\n", encoding="utf-8")
+    r = verify.verificar_ejercicio(d)
+    assert not r.ok and r.detalle == "02_impar: distinto"

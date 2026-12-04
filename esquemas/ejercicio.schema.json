@@ -1074,6 +1074,24 @@
       "title": "Hijitus",
       "type": "boolean"
     },
+    "comparar": {
+      "anyOf": [
+        {
+          "enum": [
+            "exacto",
+            "lineas",
+            "numeros"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Python: cómo se compara la salida de los casos (exacto, lineas por omisión, numeros). Lo aplica deckard-python.",
+      "title": "Comparar"
+    },
     "version_jdk": {
       "anyOf": [
         {
@@ -1100,6 +1118,11 @@
       ],
       "default": null,
       "description": "Tipos, métodos y reglas de arquitectura (ejercicios OOP)."
+    },
+    "explicacion_md": {
+      "default": "",
+      "title": "Explicacion Md",
+      "type": "string"
     }
   },
   "required": [

@@ -863,6 +863,7 @@ class _Constructor:
             "solucion_html": (resaltar(ej.solucion_c, ej.lexer) if (ej.solucion_c or "").strip() else None) if visible else None,
             # Multiarchivo (Java): una pestaña por archivo, con la ruta de paquete.
             "solucion_archivos": _archivos_codigo(ej.archivos_solucion, ej.lexer) if visible else [],
+            "explicacion_html": self._markdown(ej.explicacion_md, e, pagina, "explicacion").html if visible and ej.explicacion_md.strip() else None,
             "starter_archivos": _archivos_codigo(ej.archivos_starter, ej.lexer) if (ej.es_java or ej.es_python) else [],
             "contrato": self._contrato(ej),
             "toolchain": ej.herramienta,
@@ -986,6 +987,11 @@ class _Constructor:
             "hijitus_md": self._hijitus_md(e),
             "repositorio": self._repo_href(e),
         })
+        if e.ejercicio.es_python:
+            # Los casos públicos con la semántica de deckard-python §3 (los de tests/ocultos/ no salen).
+            entrada["comparar"] = e.ejercicio.comparar or "lineas"
+            entrada["casos"] = [{"nombre": c["nombre"], "entrada": c["entrada"], "salida": c["salida"]}
+                                for c in cargar_tests_ejercicio(e.dir)]
         entrada = {"formato": FORMATO_FICHA, **{k: v for k, v in entrada.items() if k != "formato"}}
         destino = self.tmp / (_sin_ext(pagina) + ".json")
         destino.parent.mkdir(parents=True, exist_ok=True)

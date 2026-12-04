@@ -23,6 +23,7 @@ DIR_TESTS = "tests"
 # Ejercicios Python: un archivo de solución y uno de código inicial, en la carpeta del ejercicio.
 ARCHIVO_SOLUCION_PY = "solucion.py"
 ARCHIVO_STARTER_PY = "starter.py"
+ARCHIVO_EXPLICACION = "explicacion.md"
 MAX_BYTES_ARCHIVO = 512 * 1024
 _IGNORADOS = {".git", ".gradle", "build", "target", "out", ".idea", "__pycache__"}
 
@@ -145,6 +146,8 @@ def cargar_ejercicio(dir_ejercicio: Path) -> Ejercicio:
     tests = leer_arbol(dir_ej / DIR_TESTS, (".java",))
     tests.update({f"src/test/java/{r}": c for r, c in leer_arbol(dir_ej / "src" / "test" / "java", (".java",)).items()})
     datos["archivos_tests"] = tests
+    if (dir_ej / ARCHIVO_EXPLICACION).is_file():
+        datos["explicacion_md"] = (dir_ej / ARCHIVO_EXPLICACION).read_text(encoding="utf-8")
     # Python: solucion.py y starter.py, como árboles de un archivo (así se muestran con su nombre).
     if datos["lenguaje"] == "python":
         for nombre, clave in ((ARCHIVO_SOLUCION_PY, "archivos_solucion"), (ARCHIVO_STARTER_PY, "archivos_starter")):

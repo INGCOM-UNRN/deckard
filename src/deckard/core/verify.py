@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 
 @dataclass
@@ -50,9 +50,7 @@ def verificar_ejercicio(
     if ej is not None and ej.es_java:
         return _verificar_java(dir_ejercicio, ej, timeout)
     if ej is not None and ej.es_python:
-        # La semántica de los casos (sin los mensajes de input()) es la de deckard-python, que todavía
-        # no está disponible: no se corre ripley ni gcc sobre un .py.
-        return ResultadoVerify(ej.id, False, "Python: la verificación se hace con deckard-python, todavía no disponible.")
+        return _verificar_python(dir_ejercicio, ej, timeout)
 
     detalle_fn = ""
     if ej and ej.tests_funciones:
@@ -109,6 +107,55 @@ def verificar_ejercicio(
         resumen_final = resumen[:160]
 
     return ResultadoVerify(dir_ejercicio.name, ok, resumen_final)
+
+
+def _deckard_python() -> Optional[List[str]]:
+    """El comando de deckard-python: `DECKARD_PYTHON` (con argumentos), el del PATH o el módulo instalado."""
+    import importlib.util
+    import os
+    import sys
+
+    if os.environ.get("DECKARD_PYTHON"):
+        return shlex.split(os.environ["DECKARD_PYTHON"])
+    if shutil.which("deckard-python"):
+        return [shutil.which("deckard-python")]  # type: ignore[list-item]
+    if importlib.util.find_spec("deckard_python") is not None:
+        return [sys.executable, "-m", "deckard_python"]
+    return None
+
+
+def _verificar_python(dir_ejercicio: Path, ej, timeout: int) -> ResultadoVerify:
+    """Los casos de tests/ contra solucion.py, con la semántica de deckard-python (sin los mensajes
+    de input()). Un ejercicio que no se resuelve en Python (`hijitus: false`, sin solucion.py) no
+    tiene nada que correr."""
+
+    tests = dir_ejercicio / "tests"
+    hay_casos = tests.is_dir() and any(tests.glob("*.out"))
+    if not (dir_ejercicio / "solucion.py").is_file():
+        if not ej.hijitus and not hay_casos:
+            return ResultadoVerify(ej.id, True, "sin código: se resuelve en el sitio")
+        return ResultadoVerify(ej.id, False, "sin solución de la cátedra (solucion.py)")
+    if not hay_casos:
+        return ResultadoVerify(ej.id, False, "sin casos en tests/ (NN_<nombre>.in y .out)")
+    cmd = _deckard_python()
+    if cmd is None:
+        return ResultadoVerify(ej.id, False, "deckard-python no está disponible (instalalo o definí DECKARD_PYTHON)")
+    try:
+        proc = subprocess.run(cmd + ["casos", str(dir_ejercicio), "--ocultos", "--json"],
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return ResultadoVerify(ej.id, False, "tiempo límite de deckard-python")
+    try:
+        datos = json.loads(proc.stdout)
+    except ValueError:
+        return ResultadoVerify(ej.id, False, f"deckard-python falló: {(proc.stderr or proc.stdout).strip()[:300]}")
+    if datos.get("error"):
+        return ResultadoVerify(ej.id, False, datos["error"])
+    malos = [f"{c['nombre']}: {c['veredicto']}" + (f" ({c['error']})" if c.get("error") else "")
+             for c in datos.get("casos", []) if c.get("veredicto") != "ok"]
+    if malos:
+        return ResultadoVerify(ej.id, False, "; ".join(malos))
+    return ResultadoVerify(ej.id, bool(datos.get("ok")), f"{datos.get('bien')}/{datos.get('total')} casos (deckard-python)")
 
 
 def _verificar_java(dir_ejercicio: Path, ej, timeout: int) -> ResultadoVerify:

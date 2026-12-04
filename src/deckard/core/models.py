@@ -101,6 +101,7 @@ class DiagramaSpec(BaseModel):
 # ---------------------------------------------------------------------------
 
 Lenguaje = Literal["c", "java", "python"]
+Comparar = Literal["exacto", "lineas", "numeros"]
 Toolchain = Literal["gcc", "javac", "gradle", "maven", "python"]
 TipoDeclaracion = Literal["class", "abstract class", "interface", "enum", "record"]
 Visibilidad = Literal["public", "protected", "package", "private"]
@@ -332,6 +333,7 @@ class Ejercicio(BaseModel):
     lenguaje: Lenguaje = Field(default="c", description="c (por omisión), java o python.")
     toolchain: Optional[Toolchain] = Field(default=None, description="gcc (C), javac, gradle o maven (Java), python (Python); por omisión el del lenguaje.")
     hijitus: bool = Field(default=True, description="Python: si el sitio ofrece «Abrir en hijitus» (false para pseudocódigo o ejercicios de papel).")
+    comparar: Optional[Comparar] = Field(default=None, description="Python: cómo se compara la salida de los casos (exacto, lineas por omisión, numeros). Lo aplica deckard-python.")
     version_jdk: Optional[int] = Field(default=None, ge=8, le=99, description="Versión de Java (`--release`), p. ej. 21.")
     contrato: Optional[ContratoOOP] = Field(default=None, description="Tipos, métodos y reglas de arquitectura (ejercicios OOP).")
 
@@ -343,6 +345,9 @@ class Ejercicio(BaseModel):
     archivos_solucion: Dict[str, str] = Field(default_factory=dict, exclude=True)
     archivos_starter: Dict[str, str] = Field(default_factory=dict, exclude=True)
     archivos_tests: Dict[str, str] = Field(default_factory=dict, exclude=True)
+    # explicacion.md: la explicación de la solución (una tabla completa, por qué falla el código…).
+    # Va con la solución en el sitio y nunca en el .hijitus.md; no va al ejercicio.yaml.
+    explicacion_md: str = Field(default="", exclude=True)
 
     @model_validator(mode="after")
     def _toolchain_del_lenguaje(self) -> "Ejercicio":
@@ -374,6 +379,8 @@ class Ejercicio(BaseModel):
 
     @property
     def tiene_solucion(self) -> bool:
+        if self.explicacion_md.strip():
+            return True
         return bool((self.solucion_c or "").strip()) or any(
             r.endswith(LENGUAJES[self.lenguaje]["extension"]) for r in self.archivos_solucion)
 

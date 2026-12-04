@@ -152,8 +152,8 @@
 </section>
 {% endif %}
 
-{% if e.solucion_html or e.solucion_archivos %}
-{% set codigo_solucion %}{% if e.solucion_archivos %}{{ pestanas_codigo(e.solucion_archivos, 'solucion') }}{% else %}{{ e.solucion_html | safe }}{% endif %}{% endset %}
+{% if e.solucion_html or e.solucion_archivos or e.explicacion_html %}
+{% set codigo_solucion %}{% if e.solucion_archivos %}{{ pestanas_codigo(e.solucion_archivos, 'solucion') }}{% elif e.solucion_html %}{{ e.solucion_html | safe }}{% endif %}{% if e.explicacion_html %}<div class="explicacion">{{ e.explicacion_html | safe }}</div>{% endif %}{% endset %}
 <section class="seccion solucion solucion-{{ e.visibilidad_solucion }}">
   <h2>Solución de cátedra</h2>
   {% if e.visibilidad_solucion == 'publica' %}
@@ -162,7 +162,7 @@
     {% if e.visibilidad_solucion == 'protegida' %}
     <p class="aviso">Intentá resolverlo y correr las pruebas antes de mirar la solución.</p>
     {% endif %}
-    <details class="solution"><summary>Ver la solución en {{ e.lenguaje_nombre }}</summary><div class="details-cuerpo">{{ codigo_solucion }}</div></details>
+    <details class="solution"><summary>{% if e.solucion_archivos or e.solucion_html %}Ver la solución en {{ e.lenguaje_nombre }}{% else %}Ver la solución{% endif %}</summary><div class="details-cuerpo">{{ codigo_solucion }}</div></details>
   {% endif %}
   {% if e.reglas_estilo %}
   <p class="reglas">Normas de estilo que aplican:

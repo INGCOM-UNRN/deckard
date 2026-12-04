@@ -216,8 +216,14 @@ banco/<tema>/<id>/
 ├── ejercicio.yaml        # lenguaje: python · hijitus: true (false para pseudocódigo o ejercicios de papel)
 ├── enunciado.md
 ├── solucion.py           # la solución de la cátedra (nunca va al .hijitus.md)
-└── starter.py            # el código inicial que abre hijitus, con huecos `___`
+├── starter.py            # el código inicial que abre hijitus, con huecos `___`
+├── explicacion.md        # opcional: la explicación de la solución (va con ella en el sitio)
+└── tests/NN_<n>.in/.out  # casos (sin los mensajes de input()); tests/ocultos/ solo para la corrección
 ```
+
+`deckard verify` corre los casos con `deckard-python casos --ocultos --json` (del PATH, el módulo
+instalado o `DECKARD_PYTHON`), con el modo de `comparar:` (`exacto`, `lineas` por omisión, `numeros`). Un
+ejercicio con `hijitus: false` y sin `solucion.py` (pseudocódigo, papel) no tiene nada que correr.
 
 En el sitio (`export html`), con `repositorio:` en la raíz de `temas.yaml` y `sitios.hijitus` / `sitios.enunciados`:
 
@@ -230,6 +236,7 @@ En el sitio (`export html`), con `repositorio:` en la raíz de `temas.yaml` y `s
   (`<hijitus>#banco=<raíz del sitio>&guia=<id>`): hijitus baja el catálogo y abre la guía.
 - El catálogo suma `banco`, `titulo` y `unidades` arriba, y `hijitus` y `hijitus_md` en cada ejercicio; la ficha
   `<id>.json`, `hijitus_md` y `repositorio`. El front matter del `.hijitus.md` lleva también `sitio` (la raíz).
+- La ficha de un ejercicio Python trae `comparar` y `casos` (los públicos: los de `tests/ocultos/` no salen).
 - No se generan `.ripkg`.
 
 ## ☕ Ejercicios Java y OOP (Programación 2)
