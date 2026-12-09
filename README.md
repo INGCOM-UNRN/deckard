@@ -434,7 +434,7 @@ ni prototipos.
 
 deckard llama a la herramienta como subproceso, siempre con `--json`. La busca en la variable de entorno
 (`DECKARD_C`, `DECKARD_PYTHON`, admite argumentos: `DECKARD_C="uv run --project ../deckard-c deckard-c"`),
-en el PATH o como módulo instalado junto a deckard (el extra `c`:
+en el PATH o como módulo instalado junto a deckard (los extras `c` y `python`:
 `uv tool install "deckard[c] @ git+https://github.com/INGCOM-UNRN/deckard"`). Sin ella:
 
 - `deckard verify` informa el ejercicio como no verificado y dice cómo instalarla;

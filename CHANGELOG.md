@@ -15,6 +15,7 @@ versiones según [SemVer](https://semver.org/lang/es/).
   de un banco Python ya no muestra los pasos de ripley y Gradle, y las fichas JSON ya no llevan campos de
   otros lenguajes (`solucion_c`, `cabecera_h`, `contrato`, `hijitus_md`…).
 - `deckard doctor` revisa deckard-c y deckard-python según los lenguajes del banco.
+- Extras `c` y `python`: instalan deckard-c o deckard-python junto a deckard.
 - El extra `ecosistema` (daedalus, nostromo) ahora instala `deckard-c[ecosistema]`.
 
 ### Quitado

@@ -48,6 +48,8 @@ dependencies = [
 # llama como subproceso (`deckard.core.lenguajes`): con el extra `c` se instala junto a deckard.
 # `ecosistema` (daedalus y nostromo) ahora es de deckard-c: el nombre queda para no romper instalaciones.
 c = ["deckard-c @ git+https://github.com/INGCOM-UNRN-P1/deckard-c@bf45f8565236c44bedfc1f1b5184c01025c5a2d0"]
+# Lo mismo para Python: casos y estilo de los ejercicios del ingreso.
+python = ["deckard-python @ git+https://github.com/INGCOM-UNRN/deckard-python@a724f1b0cee2d4f3c1919a83a562e0f370e8e086"]
 ecosistema = ["deckard-c[ecosistema] @ git+https://github.com/INGCOM-UNRN-P1/deckard-c@bf45f8565236c44bedfc1f1b5184c01025c5a2d0"]
 
 # Revisión ortográfica con LanguageTool (delegada en myst-tools).
