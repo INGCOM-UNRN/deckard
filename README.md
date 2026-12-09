@@ -19,6 +19,9 @@ Cada ejercicio vive en una carpeta aislada con metadata YAML (`tema`, nivel de *
 - Composición de guías de trabajos prácticos estructuradas y balanceadas.
 
 ### Qué no cubre (Límites y Delegación)
+- Lo técnico de cada lenguaje: compilar y correr la solución de C, sus pruebas de funciones, firmas, suites
+  y casos es de [deckard-c](https://github.com/INGCOM-UNRN-P1/deckard-c); los casos y el estilo de Python, de
+  [deckard-python](https://github.com/INGCOM-UNRN/deckard-python). Ver [Lenguajes](#-lenguajes-y-sus-herramientas).
 - Compilación o ejecución de soluciones de alumnos (delegado a `daedalus` y `nostromo`).
 - Corrección masiva de cohortes y base de datos de calificaciones (delegado a `dredd`).
 - Generación de exámenes impresos OMR (delegado a `alucard`).
@@ -125,8 +128,8 @@ deckard export guias/parcial1.yaml --type=pdf,md -o dist/
 * `deckard verify fuzz [id]`: Fuzzing y endurecimiento de testcases con `dredd fuzz-gen` y libFuzzer.
 * `deckard verify test-harness <id> <spec>`: Arnés de pruebas con inyección de fallos de memoria vía `vasquez inject`.
 
-### Casos de ejercicios de funciones (`deckard exercise cubrir`)
-* `deckard exercise cubrir <id>… [--banco B] [--sin-cobertura] [--regenerar-specs]`: para un ejercicio cuyos `funciones:` tienen parámetros y retorno escalares, escribe `tests/funciones/`: un `driver.c` que lee `<función> <args>` por línea y escribe el resultado, una especificación de tyrell por función (`tyrell/<función>.yaml`, con rangos propuestos para que el docente los revise) y los casos `<función>_NN.in/.out`, con la solución de la cátedra como referencia y los casos que suman ramas (`tyrell cubrir`). Los casos en que la solución desborda o tiene comportamiento indefinido se descartan. Las especificaciones existentes se respetan: se corrigen y se vuelve a correr. ripley no lee esa carpeta; dredd sí, enlazando el archivo del alumno con el driver.
+### Casos de ejercicios de funciones (`deckard-c cubrir`)
+* `deckard-c cubrir <id>… [--banco B] [--sin-cobertura] [--regenerar-specs]` (antes `deckard exercise cubrir`): para un ejercicio cuyos `funciones:` tienen parámetros y retorno escalares, escribe `tests/funciones/`: un `driver.c` que lee `<función> <args>` por línea y escribe el resultado, una especificación de tyrell por función (`tyrell/<función>.yaml`, con rangos propuestos para que el docente los revise) y los casos `<función>_NN.in/.out`, con la solución de la cátedra como referencia y los casos que suman ramas (`tyrell cubrir`). Los casos en que la solución desborda o tiene comportamiento indefinido se descartan. Las especificaciones existentes se respetan: se corrigen y se vuelve a correr. ripley no lee esa carpeta; dredd sí, enlazando el archivo del alumno con el driver.
 
 Las funciones con punteros, arreglos o structs se omiten y las demás se prueban. Si la solución trae el relleno del banco (`if (val <= 0) return 0; return val * 2;`), esa función no genera casos: sus `.out` rechazarían soluciones correctas; `deckard lint` lo avisa con `solucion-relleno`. La salida informa las ramas ejecutadas, sin contar el `main` ni los `test_*` de la solución, que el driver no llama.
 
@@ -390,16 +393,56 @@ Para una guía paso a paso con todos los flujos pedagógicos, modelos de datos, 
 | **idkfa** | Generador de cuestionarios Moodle XML aleatorizados y anti-trampas. |
 | **myst-tools** | Validador y gestor de enlaces/anclas para documentación MyST Markdown. |
 
-*(Nota de diseño: Deckard invoca a `tyrell` en `deckard exercise cubrir` para generar casos de funciones en el banco; la síntesis y fuzzing durante la corrección masiva corresponde a `dredd`).*
+*(Nota de diseño: deckard-c invoca a `tyrell` en `deckard-c cubrir` para generar casos de funciones en el banco; la síntesis y fuzzing durante la corrección masiva corresponde a `dredd`).*
 
 ### Comandos agrupados
 
 Los comandos están agrupados: `bank` (banco), `verify` (verificación, fuzzing y sanitizers),
 `export` (todos los formatos: `export moodle`, `export web`, `export anki`…), `quality`
 (terminología, tono, ambigüedad, ortografía, duplicados) y `exercise` (crear y completar
-ejercicios: `exercise new`, `exercise scaffold`, `exercise diagram-memory`…). Los nombres
+ejercicios: `exercise new`, `exercise variant`, `exercise rubric`…). Los nombres
 anteriores del primer nivel (`deckard lint-consigna`, `deckard export-moodle`…) siguen andando,
 ocultos en la ayuda y con un aviso del nombre nuevo; se van a retirar.
+
+Los comandos técnicos de C pasaron a deckard-c. Con el nombre viejo, deckard dice cuál usar y sale con 2:
+
+| Antes (deckard) | Ahora (deckard-c) |
+| :--- | :--- |
+| `exercise init-tests` | `init-tests` |
+| `exercise init-io-files` | `init-io` |
+| `exercise acsl-tests` | `acsl` |
+| `exercise scaffold` | `scaffold` |
+| `exercise diagram-memory` | `memoria` |
+| `exercise cubrir` | `cubrir` |
+| `verify sanitizers` | `sanitizers` |
+| `quality signatures` | `firmas` |
+| `export notebook` | `notebook` |
+
+## 🧩 Lenguajes y sus herramientas
+
+Cada lenguaje tiene un perfil (`deckard.core.lenguajes`) que dice qué ofrece el sitio y qué herramienta hace lo
+técnico. Así un banco de Python no muestra pasos de ripley ni Gradle, y una ficha de Java no trae `solucion_c`
+ni prototipos.
+
+| | C | Java | Python |
+| :--- | :--- | :--- | :--- |
+| `.ripkg` y `ripley run` | ✓ | ✓ (`gradle test`) | — |
+| Prototipos (`.h`) y suites `.c` descargables | ✓ | — | — |
+| Contrato y proyecto en varios archivos | — | ✓ | starter/solución en archivos |
+| Abrir en hijitus | — | — | ✓ |
+| Herramienta (verify, lint, suites) | deckard-c | núcleo (`deckard.core.java`) | deckard-python |
+
+deckard llama a la herramienta como subproceso, siempre con `--json`. La busca en la variable de entorno
+(`DECKARD_C`, `DECKARD_PYTHON`, admite argumentos: `DECKARD_C="uv run --project ../deckard-c deckard-c"`),
+en el PATH o como módulo instalado junto a deckard (el extra `c`:
+`uv tool install "deckard[c] @ git+https://github.com/INGCOM-UNRN/deckard"`). Sin ella:
+
+- `deckard verify` informa el ejercicio como no verificado y dice cómo instalarla;
+- `deckard bank lint` agrega un error `herramienta-faltante` (las firmas y la solución de relleno no se revisan);
+- `deckard export html` falla con `deckard_c_faltante`; con `--permitir-invalidos` publica sin las suites `.c`.
+
+Cada llamada recibe todos los ejercicios juntos (`deckard-c lint`, `deckard-c suites`): un proceso por banco,
+no por ejercicio. `deckard doctor` muestra si están disponibles.
 
 ### Esquema de `ejercicio.yaml`
 

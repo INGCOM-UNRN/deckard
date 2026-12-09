@@ -13,12 +13,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from deckard.core.cubrir import funciones_de_relleno
 from deckard.core.bank import ARCHIVO_EJERCICIO, cargar_ejercicio
 from deckard.core.diagramas_sitio import svgs_faltantes
+from deckard.core.lenguajes import HerramientaFallo, HerramientaNoDisponible, llamar, perfil
 from deckard.core.models import Ejercicio
 from deckard.core.relaciones import problemas_ayuda, problemas_relaciones
-from deckard.core.signature_checker import verificar_firmas_ejercicio
 
 ERROR = "error"
 AVISO = "aviso"
@@ -34,8 +33,9 @@ REGLAS: Dict[str, str] = {
     "dep-desconocida": "una etiqueta dep:<tema> no es un tema de temas.yaml",
     "falta-enunciado": "un ejercicio publicable sin enunciado",
     "falta-solucion": "un ejercicio publicable sin solución de la cátedra (solucion.c o .java en solucion/)",
-    "solucion-relleno": "la solución trae una función de relleno, sin relación con la consigna",
-    "firmas": "una función declarada falta en la solución o tiene otro tipo de retorno",
+    "solucion-relleno": "C (deckard-c): la solución trae una función de relleno, sin relación con la consigna",
+    "firmas": "C (deckard-c): una función declarada falta en la solución o tiene otro tipo de retorno",
+    "herramienta-faltante": "falta la herramienta del lenguaje (deckard-c) o no respondió: no se revisó el código",
     "contrato": "Java: un tipo, método, constructor o herencia del contrato no está en la solución/starter",
     "arquitectura": "Java: la solución no cumple una regla de arquitectura del contrato (consola, excepciones, Javadoc)",
     "sin-pruebas": "un ejercicio publicable sin casos de prueba (tests/*.in, tests_funciones o *Test.java)",
@@ -119,18 +119,10 @@ def _revisar_ejercicio(ej: Ejercicio, dir_ej: Path, banco: Path, temas: Optional
         # Python sin hijitus (pseudocódigo, uso de la IA, papel): se resuelve en el sitio, sin código ni casos.
         en_el_sitio = ej.es_python and not ej.hijitus
         if not ej.tiene_solucion and not en_el_sitio:
-            donde_sol = "en solucion/" if ej.es_java else "(solucion.py)" if ej.es_python else "(solucion.c)"
-            h(AVISO, "falta-solucion", f"se publica sin solución de la cátedra {donde_sol}")
-        if ej.es_python:
-            pass  # El análisis de Python es de deckard-python (fase 3 del banco de Python).
-        elif not ej.es_java:
-            relleno = funciones_de_relleno(ej.solucion_c or "")
-            if relleno:
-                h(AVISO, "solucion-relleno", f"{', '.join(sorted(relleno))} no resuelve la consigna: "
-                  "no sirve de referencia para generar casos")
-            for d in verificar_firmas_ejercicio(ej):
-                h(ERROR, "firmas", d.detalle)
-        else:
+            h(AVISO, "falta-solucion", f"se publica sin solución de la cátedra ({ej.perfil.archivo_solucion})")
+        # El código de C lo revisa deckard-c (`_revisar_codigo_c`, una sola llamada para todo el banco) y
+        # el de Python, deckard-python (fase 3 del banco de Python). El contrato Java es del núcleo.
+        if ej.es_java:
             from deckard.core.java import discrepancias_ejercicio
 
             for dj in discrepancias_ejercicio(ej):
@@ -146,6 +138,37 @@ def _revisar_ejercicio(ej: Ejercicio, dir_ej: Path, banco: Path, temas: Optional
             h(ERROR, "diagrama-sin-svg", f"{len(faltan)} bloque(s) ```estructura sin su SVG en diagramas/ "
               f"({', '.join(faltan)}): corré `alucard diagramas-md` (hook alucard-diagramas)")
     return out
+
+
+def _revisar_codigo_c(dirs: Dict[str, Path], banco: Path, reglas: str = "solucion-relleno,firmas",
+                      que: str = "firmas ni soluciones de relleno") -> List[Hallazgo]:
+    """`deckard-c lint`: el código de los ejercicios C, de una sola vez (por omisión, firmas y soluciones
+    de relleno de los publicables)."""
+    if not dirs:
+        return []
+
+    def donde(d: Path) -> str:
+        return d.relative_to(banco).as_posix() if d.is_relative_to(banco) else str(d)
+
+    try:
+        datos = llamar(perfil("c"), ["lint", *map(str, dirs.values()), "--reglas", reglas], timeout=600)
+    except (HerramientaNoDisponible, HerramientaFallo) as exc:
+        return [Hallazgo(ERROR, "herramienta-faltante", donde(banco), f"{exc}: no se revisaron {que}")]
+    por_ruta = {str(d): d for d in dirs.values()}
+    out = []
+    for informe in datos.get("ejercicios", []):
+        d = por_ruta.get(str(informe.get("ejercicio")))
+        if d is None:
+            continue
+        for h in informe.get("hallazgos", []):
+            if h.get("regla") in REGLAS and h.get("regla") != "yaml-invalido":  # el YAML ya lo revisa el núcleo
+                out.append(Hallazgo(ERROR if h.get("nivel") == ERROR else AVISO, h["regla"], donde(d), str(h.get("mensaje", ""))))
+    return out
+
+
+def revisar_starters_c(dirs: Dict[str, Path], banco: Path) -> List[Hallazgo]:
+    """`bank lint --compilar` en C: que el starter_code de cada ejercicio compile (lo compila deckard-c)."""
+    return _revisar_codigo_c(dirs, banco, reglas="starter", que="los starters de C")
 
 
 def revisar_banco(
@@ -175,6 +198,7 @@ def revisar_banco(
     vistos: set[Path] = set()
     no_cargan: set[str] = set()  # carpetas de ejercicios cuyo YAML no carga (las guías los citan por id)
     todos: Dict[str, Ejercicio] = {}
+    codigo_c: Dict[str, Path] = {}  # los ejercicios C publicables, para deckard-c
     revisados = 0
 
     for meta in sorted(banco.rglob(ARCHIVO_EJERCICIO)):
@@ -204,12 +228,16 @@ def revisar_banco(
             continue
         revisados += 1
         hallazgos += _revisar_ejercicio(ej, dir_ej, banco, requisitos)
+        if ej.publicar and ej.perfil.prototipos:
+            codigo_c[ej.id] = dir_ej
         if verificar_soluciones and ej.publicar and (ej.solucion_c or "").strip():
             from deckard.core.verify import verificar_ejercicio
 
             resultado = verificar_ejercicio(dir_ej, ruta_ripley=ruta_ripley)
             if not resultado.ok:
                 hallazgos.append(Hallazgo(ERROR, "solucion", rel, resultado.detalle[:300]))
+
+    hallazgos += _revisar_codigo_c(codigo_c, banco)
 
     # Relaciones entre enunciados (necesitan todo el banco; con patrón, sólo las del ejercicio).
     for pr in problemas_relaciones(todos, no_cargan):

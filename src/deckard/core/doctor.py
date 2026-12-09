@@ -120,6 +120,7 @@ def diagnosticar(banco: Optional[Path] = None) -> List[Dict[str, Any]]:
         })
     if "java" in lenguajes:
         chequeos.append(chequeo_junit())
+    chequeos += chequeos_herramientas_de_lenguaje(lenguajes)
     # Proveedor de IA de `deckard improve` (opcional): el mismo diagnóstico que el resto del ecosistema.
     from dataclasses import asdict
 
@@ -132,6 +133,27 @@ def diagnosticar(banco: Optional[Path] = None) -> List[Dict[str, Any]]:
         chequeos.append({"nombre": "ia", "requerido": False, "ok": False, "detalle": str(exc),
                          "proposito": "deckard improve", "sugerencia": f"Revisá {ia.ruta_configuracion()}"})
     return chequeos
+
+
+def chequeos_herramientas_de_lenguaje(lenguajes: Set[str]) -> List[Dict[str, Any]]:
+    """deckard-c y deckard-python: lo técnico de cada lenguaje (`deckard.core.lenguajes`). Requerida la del
+    lenguaje del banco; sin banco, se informan como opcionales."""
+    from deckard.core.lenguajes import PERFILES, comando_herramienta
+
+    out = []
+    for clave, p in PERFILES.items():
+        if not p.herramienta:
+            continue
+        cmd = comando_herramienta(p)
+        out.append({
+            "nombre": p.herramienta,
+            "requerido": clave in lenguajes,
+            "ok": cmd is not None,
+            "detalle": " ".join(cmd) if cmd else f"No encontrado (PATH, ${p.variable} ni el módulo {p.modulo})",
+            "proposito": f"verify, lint y el sitio de los ejercicios {p.nombre}",
+            "sugerencia": "" if cmd else p.instalar,
+        })
+    return out
 
 
 def chequeo_junit() -> Dict[str, Any]:

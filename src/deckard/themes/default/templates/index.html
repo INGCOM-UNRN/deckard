@@ -72,23 +72,14 @@
   {{ distribucion(estadisticas.bloom, bloom_nombres) }}
 </section>
 
-{% if sitio.lenguaje == 'c' %}
-<section class="seccion" id="ripley">
-  <h2>Cómo practicar con ripley</h2>
-  <ol>
-    <li>Descargá el paquete <code>.ripkg</code> del ejercicio que quieras resolver.</li>
-    <li>Corré las pruebas en tu máquina: <code>ripley run &lt;ejercicio&gt;.ripkg</code></li>
-    <li>Seguí el ciclo rojo-verde-refactor hasta que pasen todas.</li>
-  </ol>
-  <p>El catálogo completo, para herramientas, está en <a href="{{ catalogo_url }}"><code>paquetes/catalogo.json</code></a>.</p>
-</section>
-{% else %}
+{# Los pasos son del lenguaje del banco (deckard.core.lenguajes): ripley y .ripkg en C, Gradle en Java,
+   hijitus en Python. Sin paquetes (--sin-paquetes), los de un lenguaje con .ripkg no se muestran. #}
+{% if sitio.practicar and sitio.practicar.mostrar %}
 <section class="seccion" id="practicar">
-  <h2>Cómo practicar</h2>
+  <h2>{{ sitio.practicar.titulo }}</h2>
   <ol>
-    <li>Descargá el código inicial de la práctica (el paquete <code>.ripkg</code> trae el proyecto con <code>src/main/java</code>, <code>src/test/java</code> y su <code>build.gradle</code>).</li>
-    <li>Corré las pruebas en tu máquina: <code>gradle test</code></li>
-    <li>Seguí el ciclo rojo-verde-refactor hasta que pasen todas.</li>
+    {% for paso in sitio.practicar.pasos %}<li>{{ paso | safe }}</li>
+    {% endfor %}
   </ol>
   <p>El catálogo completo, para herramientas, está en <a href="{{ catalogo_url }}"><code>paquetes/catalogo.json</code></a>.</p>
 </section>

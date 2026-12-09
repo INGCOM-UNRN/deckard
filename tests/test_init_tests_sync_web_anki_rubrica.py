@@ -7,7 +7,6 @@ import yaml
 
 from deckard.cli import app
 from deckard.core.bank import cargar_ejercicio, guardar_ejercicio
-from deckard.core.init_tests import generar_suite_tests_c, inicializar_tests_ejercicio
 from deckard.core.markdown_sync import (
     ejercicio_a_markdown,
     markdown_a_ejercicio,
@@ -19,15 +18,12 @@ from deckard.core.web_export import (
     renderizar_ejercicio_web_html,
     exportar_web_estatica,
 )
-from deckard.core.sanitizer_audit import auditar_solucion_sanitizers
-from deckard.core.acsl_synth import extraer_contratos_acsl, sintetizar_tests_de_acsl
 from deckard.core.anki import ejercicio_a_flashcards, exportar_mazo_anki_tsv
 from deckard.core.rubric import (
     calibrar_pesos_rubrica,
     generar_rubrica_markdown,
     exportar_rubrica_dredd_json,
 )
-from deckard.core.io_files import scaffolding_ejercicio_archivos
 from deckard.core.deps import (
     build_dependency_graph,
     ordenar_topologicamente,
@@ -104,29 +100,6 @@ int suma_vector(const int* v, int n) {
     return banco
 
 
-def test_init_tests_p1_test_and_assert(sample_bank: Path):
-    ej1_dir = sample_bank / "calcular_potencia"
-    ej = cargar_ejercicio(ej1_dir)
-
-    # Framework p1_test
-    codigo_p1 = generar_suite_tests_c(ej, framework="p1_test")
-    assert '#include "p1_test.h"' in codigo_p1
-    assert "TEST(test_potencia_1)" in codigo_p1
-    # p1_test no tiene ASSERT_EQ (N-DECKARD-07): la igualdad va con ASSERT_TRUE_MSG.
-    assert "ASSERT_TRUE_MSG((potencia(2, 0)) == (1)" in codigo_p1
-
-    # Framework assert
-    codigo_assert = generar_suite_tests_c(ej, framework="assert")
-    assert "#include <assert.h>" in codigo_assert
-    assert "assert(potencia(2, 0) == 1);" in codigo_assert
-
-    # CLI test
-    res = runner.invoke(app, ["init-tests", "calcular_potencia", "--banco", str(sample_bank), "--framework", "p1_test"])
-    assert res.exit_code == 0
-    assert (ej1_dir / "tests" / "test_calcular_potencia.c").is_file()
-    assert (ej1_dir / "Makefile.test").is_file()
-
-
 def test_markdown_sync_bidirectional(sample_bank: Path, tmp_path: Path):
     ej1_dir = sample_bank / "calcular_potencia"
     ej = cargar_ejercicio(ej1_dir)
@@ -191,40 +164,6 @@ def test_export_web_static_and_myst(sample_bank: Path, tmp_path: Path):
     assert (myst_dir / "_toc.yml").is_file()
 
 
-def test_sanitizer_audit(sample_bank: Path):
-    ej1_dir = sample_bank / "calcular_potencia"
-    res_clean = auditar_solucion_sanitizers(ej1_dir)
-    assert res_clean.ok is True
-    assert res_clean.leak_detected is False
-    assert res_clean.ub_detected is False
-
-    # CLI invocation
-    res_cli = runner.invoke(app, ["audit-sanitizers", "calcular_potencia", "--banco", str(sample_bank)])
-    assert res_cli.exit_code == 0
-    assert "Limpio" in res_cli.stdout or "calcular_potencia" in res_cli.stdout
-
-
-def test_acsl_synthesis(sample_bank: Path):
-    ej1_dir = sample_bank / "calcular_potencia"
-    ej = cargar_ejercicio(ej1_dir)
-
-    contratos = extraer_contratos_acsl(ej.solucion_c)
-    assert len(contratos) == 1
-    assert contratos[0]["funcion"] == "potencia"
-    assert "exp >= 0" in contratos[0]["requires"]
-    assert "\\result >= 0" in contratos[0]["ensures"]
-
-    tests_acsl = sintetizar_tests_de_acsl(ej)
-    assert len(tests_acsl) == 1
-    assert "acsl_potencia_ensures_1" == tests_acsl[0].nombre
-    assert "res >= 0" in tests_acsl[0].postcondiciones or "potencia" in tests_acsl[0].postcondiciones
-
-    # CLI invocation
-    res = runner.invoke(app, ["acsl-tests", "calcular_potencia", "--banco", str(sample_bank)])
-    assert res.exit_code == 0
-    assert "acsl_potencia_ensures_1" in res.stdout
-
-
 def test_anki_export(sample_bank: Path, tmp_path: Path):
     ej1_dir = sample_bank / "calcular_potencia"
     ej = cargar_ejercicio(ej1_dir)
@@ -262,16 +201,6 @@ def test_rubric_calibration_and_export(sample_bank: Path, tmp_path: Path):
     datos = yaml.safe_load(json_dredd.read_text(encoding="utf-8"))
     assert "criterios_globales" in datos
     assert "calcular_potencia" in datos["ejercicios"]
-
-
-def test_io_files_scaffolding(sample_bank: Path):
-    ej1_dir = sample_bank / "calcular_potencia"
-    res = runner.invoke(app, ["init-io-files", "calcular_potencia", "--modo", "binario", "--banco", str(sample_bank)])
-    assert res.exit_code == 0
-    assert (ej1_dir / "tests" / "entrada_muestra.bin").is_file()
-    ej_actualizado = cargar_ejercicio(ej1_dir)
-    assert "archivos" in ej_actualizado.tags
-    assert "binario" in ej_actualizado.tags
 
 
 def test_select_prereqs(sample_bank: Path):

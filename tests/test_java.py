@@ -370,12 +370,17 @@ def test_lint_reconoce_solucion_y_pruebas_java(ej_java):
     assert any(h.regla == "contrato" and "saldo devuelve int" in h.mensaje for h in hallazgos)
 
 
-def test_firmas_de_c_no_se_aplican_a_java():
-    from deckard.core.signature_checker import verificar_firmas_ejercicio
+def test_firmas_de_c_no_se_aplican_a_java(ej_java, monkeypatch):
+    """El código de un ejercicio Java no va a deckard-c: su perfil no tiene prototipos."""
+    from deckard.core import lint_banco
 
-    ej = Ejercicio(id="a", titulo="A", tema="t", bloom=3, minutos_estimados=10, lenguaje="java",
-                   funciones=[{"nombre": "f"}], solucion_c="class A {}")
-    assert verificar_firmas_ejercicio(ej) == []
+    llamadas = []
+    monkeypatch.setattr(lint_banco, "llamar", lambda *a, **k: llamadas.append(a) or {"ejercicios": []})
+    meta = yaml.safe_load((ej_java / "ejercicio.yaml").read_text())
+    meta["funciones"] = [{"nombre": "f"}]
+    (ej_java / "ejercicio.yaml").write_text(yaml.safe_dump(meta, allow_unicode=True))
+    res = lint_banco.revisar_banco(ej_java.parent.parent)
+    assert llamadas == [] and not any(h.regla == "firmas" for h in res.hallazgos)
 
 
 def test_reglas_de_estilo_por_lenguaje():
@@ -499,7 +504,8 @@ def test_sitio_html_java(ej_java):
     e = cat["ejercicios"][0]
     assert e["cursada"] == 2026 and e["familia"] == "estrategia" and e["lenguaje"] == "java"
     ficha = json.loads((sal / "consignas/oop/cuentas.json").read_text())
-    assert ficha["lenguaje"] == "java" and ficha["solucion_c"] is None
+    # Lo que es de C no va en la ficha de un ejercicio Java (deckard.core.lenguajes).
+    assert ficha["lenguaje"] == "java" and not {"solucion_c", "cabecera_h", "funciones", "hijitus_md"} & set(ficha)
     assert "src/main/java/ar/unrn/banco/Cuenta.java" in ficha["archivos_solucion"]
     assert ficha["contrato"]["tipos"][0]["nombre"] == "Cuenta"
     md = (sal / "consignas/oop/cuentas.md").read_text()

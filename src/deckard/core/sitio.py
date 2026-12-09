@@ -26,6 +26,7 @@ from deckard.core.bank import ARCHIVO_EJERCICIO, cargar_ejercicio
 from deckard.core.diagramas_sitio import mensaje_faltantes, publicar_diagramas
 from deckard.core.export import renderizar_ejercicio_md, renderizar_guia_md
 from deckard.core.guides import cargar_yaml_guia
+from deckard.core.lenguajes import perfil
 from deckard.core.models import Ejercicio
 from deckard.core.trazabilidad import (
     PIE_RIPKG,
@@ -454,19 +455,23 @@ def generar_portada(
         pct = cant / total * 100 if total else 0
         lineas.append(f"| B{b} | {nombre} | {cant} | {pct:.1f}% |")
 
+    # El flujo con ripley sólo si el banco tiene ejercicios que se publican con .ripkg (C y Java).
+    if any(e.ejercicio.perfil.ripkg for e in ejercicios):
+        lineas += [
+            "",
+            "## 🚀 Flujo de trabajo con Ripley",
+            "",
+            "Cada ejercicio tiene un paquete `.ripkg` descargable con los casos de prueba,",
+            "las cabeceras C y las verificaciones pedagógicas.",
+            "",
+            "1. **Descargá** el paquete `.ripkg` del ejercicio que quieras resolver.",
+            "2. **Ejecutá** la suite de pruebas local:",
+            "   ```bash",
+            "   ripley run <ejercicio>.ripkg",
+            "   ```",
+            "3. **Seguí** el ciclo rojo-verde-refactor hasta que pasen todas las pruebas.",
+        ]
     lineas += [
-        "",
-        "## 🚀 Flujo de trabajo con Ripley",
-        "",
-        "Cada ejercicio tiene un paquete `.ripkg` descargable con los casos de prueba,",
-        "las cabeceras C y las verificaciones pedagógicas.",
-        "",
-        "1. **Descargá** el paquete `.ripkg` del ejercicio que quieras resolver.",
-        "2. **Ejecutá** la suite de pruebas local:",
-        "   ```bash",
-        "   ripley run <ejercicio>.ripkg",
-        "   ```",
-        "3. **Seguí** el ciclo rojo-verde-refactor hasta que pasen todas las pruebas.",
         "",
         f"El catálogo de ejercicios y guías en JSON (para herramientas) está en [`{DIR_PAQUETES}/{ARCHIVO_CATALOGO}`]({DIR_PAQUETES}/{ARCHIVO_CATALOGO}).",
         "",
@@ -679,7 +684,7 @@ def empaquetar_publicables(ejercicios: List[EjercicioSitio], salida: Path) -> Tu
     hechos: Dict[str, Path] = {}
     fallidos: List[Tuple[str, str]] = []
     for e in ejercicios:
-        if e.ejercicio.es_python:
+        if not e.ejercicio.perfil.ripkg:
             continue  # Python no usa .ripkg: se trabaja en hijitus (y se verifica con deckard-python).
         destino = salida / e.ripkg
         try:
@@ -797,7 +802,7 @@ def verificar_paquetes(catalogo: Dict[str, Any], dir_paquetes: Path) -> List[Tup
     problemas: List[Tuple[str, str]] = []
     for entrada in catalogo.get("ejercicios", []):
         eid, info = entrada["id"], entrada.get("ripkg")
-        if not info and entrada.get("lenguaje") == "python":
+        if not info and not perfil(entrada.get("lenguaje")).ripkg:
             continue  # Python no lleva .ripkg (empaquetar_publicables lo saltea)
         if not info:
             problemas.append((eid, "sin paquete"))
@@ -956,7 +961,7 @@ def planificar_apunte(banco: Path, temas: Path, dir_apunte: Path, cantidad: int 
     if not base:
         raise SitioError(f"{temas}: falta `sitios.enunciados` (la URL publicada del banco) para enlazar desde el apunte.")
     publicables = cargar_banco_sitio(banco).publicables
-    python = bool(publicables) and all(e.ejercicio.es_python for e in publicables)
+    python = bool(publicables) and all(e.ejercicio.perfil.hijitus for e in publicables)
     url = url_enunciados_html if (python if html is None else html) else url_enunciados
     pie = pie_hijitus(temario.sitios.get("hijitus")) if python else PIE_RIPKG
     por_tema = _por_tema(publicables)

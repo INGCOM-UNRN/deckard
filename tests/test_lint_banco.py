@@ -170,3 +170,21 @@ def test_lint_avisa_la_solucion_de_relleno(tmp_path):
                                        encoding="utf-8")
     hallazgos = [h for h in revisar_banco(banco).hallazgos if h.regla == "solucion-relleno"]
     assert len(hallazgos) == 1 and "ejecutar_x" in hallazgos[0].mensaje and hallazgos[0].nivel != ERROR
+
+
+def test_sin_deckard_c_el_codigo_c_no_se_revisa_y_se_dice(repo, monkeypatch):
+    from deckard.core import lenguajes
+
+    monkeypatch.setattr(lenguajes, "comando_herramienta", lambda p: None)
+    faltante = [h for h in _revisar(repo).hallazgos if h.regla == "herramienta-faltante"]
+    assert len(faltante) == 1 and faltante[0].nivel == "error" and "deckard-c" in faltante[0].mensaje
+
+
+def test_compilar_starter_de_c_con_deckard_c(repo):
+    from deckard.cli import app
+    from typer.testing import CliRunner
+
+    _ej(repo / "banco", "roto", "lazos", starter_code="int f(void) { return }\n")
+    r = CliRunner().invoke(app, ["bank", "lint", "--banco", str(repo / "banco"), "--compilar", "--json"])
+    starter = [h for h in json.loads(r.stdout)["hallazgos"] if h["regla"] == "starter"]
+    assert [h["donde"] for h in starter] == ["lazos/roto"]

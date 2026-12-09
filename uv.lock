@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "deckard"
-version = "2027-A.0"
+version = "2027a0"
 source = { editable = "." }
 dependencies = [
     { name = "jinja2" },
@@ -547,9 +547,11 @@ ai = [
     { name = "anthropic" },
     { name = "google-genai" },
 ]
+c = [
+    { name = "deckard-c" },
+]
 ecosistema = [
-    { name = "daedalus" },
-    { name = "nostromo" },
+    { name = "deckard-c", extra = ["ecosistema"] },
 ]
 languagetool = [
     { name = "myst-tools" },
@@ -557,20 +559,21 @@ languagetool = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "deckard-c" },
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'ai'", specifier = ">=1.11.0" },
-    { name = "daedalus", marker = "extra == 'ecosistema'", git = "https://github.com/INGCOM-UNRN-P1/daedalus?rev=c2c589bce318b0d6d5d6b324fecc20f3b0f2a8ec" },
+    { name = "deckard-c", marker = "extra == 'c'", git = "https://github.com/INGCOM-UNRN-P1/deckard-c?rev=bf45f8565236c44bedfc1f1b5184c01025c5a2d0" },
+    { name = "deckard-c", extras = ["ecosistema"], marker = "extra == 'ecosistema'", git = "https://github.com/INGCOM-UNRN-P1/deckard-c?rev=bf45f8565236c44bedfc1f1b5184c01025c5a2d0" },
     { name = "google-genai", marker = "extra == 'ai'", specifier = ">=2.4.0" },
     { name = "jinja2", specifier = ">=3.1.0" },
     { name = "markdown", specifier = ">=3.5.0" },
     { name = "markdown-it-py", specifier = ">=3.0.0" },
     { name = "mdit-py-plugins", specifier = ">=0.4.0" },
     { name = "myst-tools", marker = "extra == 'languagetool'", git = "https://github.com/INGCOM-UNRN/mystmd-tools?rev=88762bba9abe40efec2884939aa81cda19eba90a" },
-    { name = "nostromo", marker = "extra == 'ecosistema'", git = "https://github.com/INGCOM-UNRN-P1/nostromo?rev=033edd119afde3f0d17357d39fd70d5d163278c8" },
     { name = "pydantic", specifier = ">=2.0,<3.0" },
     { name = "pygments", specifier = ">=2.17.0" },
     { name = "pyyaml", specifier = ">=6.0" },
@@ -579,10 +582,27 @@ requires-dist = [
     { name = "weasyprint", specifier = ">=60.0" },
     { name = "yutani", git = "https://github.com/INGCOM-UNRN/yutani?rev=6e42d7ab8b89a1084381f8aea0999a498a844f6c" },
 ]
-provides-extras = ["ecosistema", "ai", "languagetool"]
+provides-extras = ["c", "ecosistema", "ai", "languagetool"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.0" }]
+dev = [
+    { name = "deckard-c", git = "https://github.com/INGCOM-UNRN-P1/deckard-c?rev=bf45f8565236c44bedfc1f1b5184c01025c5a2d0" },
+    { name = "pytest", specifier = ">=8.0" },
+]
+
+[[package]]
+name = "deckard-c"
+version = "0.1.0"
+source = { git = "https://github.com/INGCOM-UNRN-P1/deckard-c?rev=bf45f8565236c44bedfc1f1b5184c01025c5a2d0#bf45f8565236c44bedfc1f1b5184c01025c5a2d0" }
+dependencies = [
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+ecosistema = [
+    { name = "daedalus" },
+    { name = "nostromo" },
+]
 
 [[package]]
 name = "distro"

@@ -1,4 +1,7 @@
-"""Mejoras QoL (grupo B): check-terms, diagram-memory, export-moodle, find-duplicates, lint-consigna, scaffold, bundle-offline, check-tone, checklist, check-signatures, license-manager, failure-hints."""
+"""Mejoras QoL (grupo B): check-terms, export-moodle, find-duplicates, lint-consigna, bundle-offline, check-tone, checklist, license-manager, failure-hints.
+
+diagram-memory, scaffold y check-signatures pasaron a deckard-c (ver `agrupacion.MOVIDOS_A_DECKARD_C`).
+"""
 
 from __future__ import annotations
 
@@ -7,7 +10,6 @@ from typing import Optional
 
 from rich.markdown import Markdown
 from rich.panel import Panel
-from rich.syntax import Syntax
 from rich.table import Table
 import typer
 
@@ -51,44 +53,6 @@ def cmd_check_terms(
             tabla.add_row(ej_id, f["regla"], f["termino_encontrado"], f["termino_sugerido"], f["motivo"])
 
     console.print(tabla)
-
-
-@app.command("diagram-memory")
-def cmd_diagram_memory(
-    ejercicio_id: str = typer.Argument(..., help="ID del ejercicio."),
-    formato: str = typer.Option("ascii", "--formato", "-f", help="Formato de salida: 'ascii' o 'mermaid'."),
-    salida: Optional[Path] = typer.Option(None, "--salida", "-o", help="Ruta de archivo para guardar el esquema."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-) -> None:
-    """Genera esquemas de memoria Stack/Heap con convenciones Bishop para enunciados."""
-    import shutil as _shutil
-    import subprocess as _subprocess
-
-    from deckard.core.memory_diagram import inferir_diagrama_desde_ejercicio
-
-    dir_ej = _resolver_dir_ejercicio(ejercicio_id, banco)
-    ej = cargar_ejercicio(dir_ej)
-    console.print("[yellow]Aviso:[/yellow] `deckard diagram-memory` pasa a bishop (`bishop diagram solucion.c`), "
-                  "el dueño de los diagramas de memoria (N-ECO-12); este comando se va a retirar.")
-    bishop = _shutil.which("bishop")
-    solucion = dir_ej / "solucion.c"
-    diagrama = None
-    if bishop and solucion.is_file() and formato in ("ascii", "mermaid"):
-        # La memoria real de la solución modelo, en lugar de un esquema inventado según el tema.
-        proc = _subprocess.run([bishop, "diagram", str(solucion), "--formato", formato],
-                               capture_output=True, text=True)
-        if proc.returncode == 0 and proc.stdout.strip():
-            diagrama = proc.stdout.strip()
-    if diagrama is None:
-        diagrama = inferir_diagrama_desde_ejercicio(ej, formato=formato)
-        console.print("[dim]Esquema ilustrativo (sin bishop o sin solucion.c): los valores no son los del programa.[/dim]")
-
-    if salida:
-        salida.parent.mkdir(parents=True, exist_ok=True)
-        salida.write_text(diagrama, encoding="utf-8")
-        console.print(f"[bold green]✓ Diagrama de memoria ({formato}) guardado en:[/bold green] [cyan]{salida}[/cyan]")
-    else:
-        console.print(diagrama)
 
 
 @app.command("export-moodle")
@@ -180,26 +144,6 @@ def cmd_lint_consigna(
     console.print(tabla)
 
 
-@app.command("scaffold")
-def cmd_scaffold(
-    ejercicio_id: str = typer.Argument(..., help="ID del ejercicio."),
-    steps: bool = typer.Option(False, "--steps", help="Generar andamiaje guiado con 4 pasos metodológicos TODO."),
-    salida: Optional[Path] = typer.Option(None, "--salida", "-o", help="Ruta del archivo C de salida."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-) -> None:
-    """Genera plantillas de esqueletos de código con andamiaje pedagógico graduado."""
-    from deckard.core.scaffold_steps import generar_esqueleto_con_pasos
-
-    dir_ej = _resolver_dir_ejercicio(ejercicio_id, banco)
-    ej = cargar_ejercicio(dir_ej)
-
-    codigo = generar_esqueleto_con_pasos(ej, ruta_salida=salida)
-    if salida:
-        console.print(f"[bold green]✓ Esqueleto con pasos graduados generado en:[/bold green] [cyan]{salida}[/cyan]")
-    else:
-        console.print(Syntax(codigo, "c", theme="monokai", line_numbers=True))
-
-
 @app.command("bundle-offline")
 def cmd_bundle_offline(
     target: str = typer.Argument(..., help="Ruta a guía YAML o directorio raíz del banco."),
@@ -267,36 +211,6 @@ def cmd_checklist(
         console.print(f"[bold green]✓ Checklist Markdown guardada en:[/bold green] [cyan]{salida}[/cyan]")
     else:
         console.print(Markdown(md_text))
-
-
-@app.command("check-signatures")
-def cmd_check_signatures(
-    target: str = typer.Argument(..., help="ID de ejercicio, guía YAML o directorio del banco."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-) -> None:
-    """Valida la consistencia de firmas de función entre el enunciado y la solución canónica."""
-    from deckard.core.signature_checker import auditar_firmas_banco
-
-    ejercicios = _cargar_ejercicios_target(target, banco)
-    res = auditar_firmas_banco(ejercicios)
-
-    if not res["por_ejercicio"]:
-        console.print("[bold green]✓ Firmas consistentes: las funciones declaradas coinciden con la solución.[/bold green]")
-        return
-
-    tabla = Table(title=f"Discrepancias de Firmas ({res['ejercicios_con_discrepancias']}/{res['total_ejercicios']} observados)")
-    tabla.add_column("Ejercicio", style="bold cyan")
-    tabla.add_column("Función", style="bold")
-    tabla.add_column("Tipo", style="yellow")
-    tabla.add_column("Declarada", style="green")
-    tabla.add_column("Encontrada", style="red")
-    tabla.add_column("Detalle")
-
-    for ej_id, lista in res["por_ejercicio"].items():
-        for d in lista:
-            tabla.add_row(ej_id, d["nombre_funcion"], d["tipo"], d["declarada"], d["encontrada"], d["detalle"])
-
-    console.print(tabla)
 
 
 @app.command("license-manager")

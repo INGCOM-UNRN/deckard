@@ -44,12 +44,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Herramientas del ecosistema que se usan como biblioteca (N-ECO-01). Referencias git fijadas
-# a commits publicados; sin el extra se usa el camino propio (gcc, sin sandbox de nostromo…).
-ecosistema = [
-    "daedalus @ git+https://github.com/INGCOM-UNRN-P1/daedalus@c2c589bce318b0d6d5d6b324fecc20f3b0f2a8ec",
-    "nostromo @ git+https://github.com/INGCOM-UNRN-P1/nostromo@033edd119afde3f0d17357d39fd70d5d163278c8",
-]
+# Lo técnico de C (verify, lint, las suites del sitio, la práctica) es de deckard-c, que deckard
+# llama como subproceso (`deckard.core.lenguajes`): con el extra `c` se instala junto a deckard.
+# `ecosistema` (daedalus y nostromo) ahora es de deckard-c: el nombre queda para no romper instalaciones.
+c = ["deckard-c @ git+https://github.com/INGCOM-UNRN-P1/deckard-c@bf45f8565236c44bedfc1f1b5184c01025c5a2d0"]
+ecosistema = ["deckard-c[ecosistema] @ git+https://github.com/INGCOM-UNRN-P1/deckard-c@bf45f8565236c44bedfc1f1b5184c01025c5a2d0"]
 
 # Revisión ortográfica con LanguageTool (delegada en myst-tools).
 # deckard improve con Gemini o Claude (yutani.ia); con un servidor local u OpenCode no hace falta.
@@ -74,7 +73,8 @@ deckard = "deckard.cli:app"
 packages = ["src/deckard"]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+# deckard-c real en las pruebas: verify, lint, export html y la práctica de C lo llaman.
+dev = ["pytest>=8.0", "deckard-c @ git+https://github.com/INGCOM-UNRN-P1/deckard-c@bf45f8565236c44bedfc1f1b5184c01025c5a2d0"]
 
 [tool.hatch.metadata]
 # Las dependencias del ecosistema son referencias directas a git (nunca por nombre en PyPI).
@@ -88,7 +88,7 @@ ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 
 [tool.uv]
-# Override temporal mientras daedalus/nostromo/myst-tools sigan pineados a commits con INGCOM-UNRN-P1/yutani@6f95ad93.
+# Override temporal mientras daedalus/nostromo (vía deckard-c) y myst-tools sigan pineados a commits con INGCOM-UNRN-P1/yutani@6f95ad93.
 override-dependencies = [
     "yutani @ git+https://github.com/INGCOM-UNRN/yutani@6e42d7ab8b89a1084381f8aea0999a498a844f6c",
 ]

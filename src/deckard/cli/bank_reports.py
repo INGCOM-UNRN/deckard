@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import subprocess
 import shutil
 from typing import Any, Dict, Optional
 
@@ -101,33 +100,6 @@ def cmd_stats(
     console.print("")
 
 
-def _starter_no_compila(starter_code: str) -> Optional[str]:
-    """El diagnóstico si el starter_code no compila (con daedalus si está, si no gcc); None si compila."""
-    import tempfile
-
-    with tempfile.NamedTemporaryFile(suffix=".c", mode="w", encoding="utf-8", delete=False) as tmp:
-        tmp.write(starter_code)
-        tmp_p = Path(tmp.name)
-    try:
-        daedalus_bin, gcc_bin = shutil.which("daedalus"), shutil.which("gcc")
-        if daedalus_bin:
-            p = subprocess.run(
-                [daedalus_bin, "compile", str(tmp_p), "--flags", "-c -Wno-unused-parameter -Wno-unused-variable"],
-                capture_output=True, text=True, check=False,
-            )
-            return None if p.returncode == 0 else f"daedalus: {(p.stderr.strip() or p.stdout.strip())[:200]}"
-        if gcc_bin:
-            p = subprocess.run(
-                [gcc_bin, "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-variable",
-                 "-c", str(tmp_p), "-o", "/dev/null"],
-                capture_output=True, text=True, check=False,
-            )
-            return None if p.returncode == 0 else f"gcc: {p.stderr.strip()[:200]}"
-        return None
-    finally:
-        tmp_p.unlink(missing_ok=True)
-
-
 @app.command("lint")
 @bank_app.command("lint")
 def cmd_lint(
@@ -167,8 +139,10 @@ def cmd_lint(
 
     if compilar:
         from deckard.core.java import HerramientaFaltante, compilar_starter
+        from deckard.core.lint_banco import revisar_starters_c
 
         sin_java: Optional[str] = None
+        starters_c: Dict[str, Path] = {}
         for dir_ej, ej in buscar_ejercicios(banco, patron=patron, recursivo=True):
             if ej.es_java:
                 # Java: el árbol starter/ completo junto (paquetes e interfaces entre sí), con javac o Gradle/Maven.
@@ -179,12 +153,11 @@ def cmd_lint(
                 except HerramientaFaltante as exc:
                     sin_java = str(exc)
                     continue
-            elif (ej.starter_code or "").strip():
-                error = _starter_no_compila(ej.starter_code)
-            else:
-                continue
-            if error:
-                res.hallazgos.append(Hallazgo(ERROR, "starter", dir_ej.relative_to(banco).as_posix(), error))
+                if error:
+                    res.hallazgos.append(Hallazgo(ERROR, "starter", dir_ej.relative_to(banco).as_posix(), error))
+            elif ej.perfil.prototipos and (ej.starter_code or "").strip():
+                starters_c[ej.id] = dir_ej  # C: lo compila deckard-c, de una vez para todo el banco
+        res.hallazgos += revisar_starters_c(starters_c, banco)
         if sin_java and not as_json:
             console.print(f"[yellow]! No se compilaron los starters Java: {sin_java}[/yellow]")
 

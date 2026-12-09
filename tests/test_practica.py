@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deckard.core.init_tests import generar_suite_tests_c
 from deckard.core.models import CasoTestFuncion, Ejercicio, FuncionSpec, LibreriaGuia, TargetDocente
 from deckard.core.practica import (
     PracticaInvalida, armar_practica, catedra_desactualizadas, comparar, escribir_dredd, leer_guia, validar,
@@ -160,18 +159,6 @@ def test_catedra_desactualizadas(entorno):
     guia.librerias.append(LibreriaGuia(nombre="p1_test", origen="catedra", repositorio="r", commit="a" * 40))
     assert catedra_desactualizadas(guia, consultar=lambda r: "a" * 40) == []
     assert "ya va por bbbbbbbbbbbb" in catedra_desactualizadas(guia, consultar=lambda r: "b" * 40)[0]
-
-
-def test_suite_p1_test_generada_usa_las_macros_reales():
-    """N-DECKARD-07: INIT_TESTS, ASSERT_EQ y ASSERT_TRUE con mensaje no existen en p1_test."""
-    ej = Ejercicio(id="s", titulo='Con "comillas"', tema="t", bloom=3, minutos=5,
-                   funciones=[FuncionSpec(nombre="f", retorno="int", parametros="int x")],
-                   tests_funciones=[CasoTestFuncion(nombre="a", funcion="f", args="1", retorno_esperado="2"),
-                                    CasoTestFuncion(nombre="b", funcion="f", codigo="assert(f(0) == 1);")])
-    codigo = generar_suite_tests_c(ej, framework="p1_test")
-    assert "INIT_TESTS" not in codigo and "ASSERT_EQ(" not in codigo and "assert(" not in codigo
-    assert 'TEST_SUITE_BEGIN_ARGS("Con \\"comillas\\"", argc, argv);' in codigo
-    assert "ASSERT_TRUE(f(0) == 1);" in codigo
 
 
 @pytest.mark.skipif(not (PLANTILLA_REAL / "tp.sh").is_file() or shutil.which("make") is None

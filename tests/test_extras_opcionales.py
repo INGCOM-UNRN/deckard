@@ -12,7 +12,6 @@ import sys
 from typer.testing import CliRunner
 
 from deckard.cli import app
-from deckard.core import function_runner, sanitizer_audit
 
 runner = CliRunner()
 
@@ -26,11 +25,3 @@ def test_spellcheck_sin_myst_tools_explica_el_extra(tmp_path, monkeypatch):
     assert resultado.exit_code == 1
     assert "extra languagetool" in resultado.output
     assert resultado.exception is None or isinstance(resultado.exception, SystemExit)
-
-
-def test_sin_daedalus_ni_nostromo_se_usa_el_camino_propio(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "daedalus.core.compiler", None)
-    monkeypatch.setitem(sys.modules, "nostromo.core.sandbox", None)
-    assert function_runner._compilar_con_daedalus(tmp_path / "a.c", tmp_path / "a") is None
-    assert function_runner._try_import_nostromo() is None
-    assert sanitizer_audit._compilar_con_daedalus([tmp_path / "a.c"], tmp_path / "a", []) is None

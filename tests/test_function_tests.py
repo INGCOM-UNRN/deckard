@@ -1,4 +1,4 @@
-"""Tests para soporte de tests de invocación de funciones y especificación de firmas C en Deckard."""
+"""Funciones y tests_funciones de un ejercicio C en el modelo de deckard (correrlos es de deckard-c)."""
 
 from pathlib import Path
 from unittest.mock import patch
@@ -7,7 +7,6 @@ from typer.testing import CliRunner
 
 from deckard.cli import app
 from deckard.core.bank import cargar_ejercicio, guardar_ejercicio
-from deckard.core.function_runner import ejecutar_tests_funciones, generar_codigo_harness_c
 from deckard.core.models import CasoTestFuncion, Ejercicio, FuncionSpec, NivelBloom
 
 runner = CliRunner()
@@ -88,92 +87,6 @@ def test_guardar_y_cargar_ejercicio_con_funciones(tmp_path: Path):
     assert ej_cargado.funciones[0].nombre == "potencia"
     assert len(ej_cargado.tests_funciones) == 2
     assert ej_cargado.tests_funciones[0].nombre == "test_potencia_cero"
-
-
-def test_ejecutar_tests_funciones_exitoso():
-    ej = Ejercicio(
-        id="sumador",
-        titulo="Sumador Simple",
-        tema="aritmetica",
-        bloom=NivelBloom.RECORDAR,
-        minutos_estimados=10,
-        enunciado_md="Sumar",
-        solucion_c="int sumar(int a, int b) { return a + b; }",
-        funciones=[FuncionSpec(nombre="sumar", retorno="int", parametros="int a, int b")],
-        tests_funciones=[
-            CasoTestFuncion(nombre="test_suma_pos", funcion="sumar", codigo="assert(sumar(2, 3) == 5);"),
-            CasoTestFuncion(nombre="test_suma_neg", funcion="sumar", codigo="assert(sumar(-2, 2) == 0);"),
-        ],
-    )
-    res = ejecutar_tests_funciones(ej)
-    assert res.ok is True
-    assert res.total == 2
-    assert res.exitosos == 2
-    assert res.fallidos == 0
-    assert "2/2 tests de función aprobados" in res.detalle
-
-
-def test_ejecutar_tests_funciones_fallo():
-    ej = Ejercicio(
-        id="restador-fallido",
-        titulo="Restador con Bug",
-        tema="aritmetica",
-        bloom=NivelBloom.RECORDAR,
-        minutos_estimados=10,
-        enunciado_md="Restar",
-        solucion_c="int restar(int a, int b) { return a + b; /* Bug */ }",
-        funciones=[FuncionSpec(nombre="restar", retorno="int", parametros="int a, int b")],
-        tests_funciones=[
-            CasoTestFuncion(nombre="test_resta_correcta", funcion="restar", codigo="assert(restar(5, 3) == 2);"),
-        ],
-    )
-    res = ejecutar_tests_funciones(ej)
-    assert res.ok is False
-    assert res.fallidos > 0
-
-
-@pytest.mark.parametrize("usar_daedalus", [False, True])
-def test_ejecutar_tests_resuelve_cabecera_local(tmp_path: Path, monkeypatch, usar_daedalus):
-    import subprocess
-    from deckard.core import function_runner
-
-    (tmp_path / "suma.h").write_text("int sumar(int a, int b);\n", encoding="utf-8")
-    ej = Ejercicio(
-        id="sumador", titulo="Sumador", tema="aritmetica", bloom=NivelBloom.RECORDAR,
-        minutos_estimados=10, enunciado_md="Sumar",
-        solucion_c='#include "suma.h"\nint sumar(int a, int b) { return a + b; }',
-        funciones=[FuncionSpec(nombre="sumar", retorno="int", parametros="int a, int b")],
-        tests_funciones=[CasoTestFuncion(nombre="suma", funcion="sumar", codigo="assert(sumar(2, 3) == 5);")],
-    )
-
-    if usar_daedalus:
-        def compilar(src, binario, directorio):
-            assert directorio == tmp_path
-            proc = subprocess.run(["gcc", "-I", str(directorio), str(src), "-o", str(binario)],
-                                  capture_output=True, text=True)
-            return proc.returncode == 0, proc.stderr
-        monkeypatch.setattr(function_runner, "_compilar_con_daedalus", compilar)
-    else:
-        monkeypatch.setattr(function_runner, "_compilar_con_daedalus", lambda *args: None)
-    resultado = ejecutar_tests_funciones(ej, tmp_path)
-    assert resultado.ok, resultado.detalle
-    assert resultado.exitosos == 1
-
-
-def test_daedalus_recibe_directorio_de_cabeceras(tmp_path: Path, monkeypatch):
-    from types import SimpleNamespace
-    from deckard.core.function_runner import _compilar_con_daedalus
-
-    compiler = pytest.importorskip("daedalus.core.compiler")
-    llamadas = []
-
-    def compilar(fuentes, **opciones):
-        llamadas.append((fuentes, opciones))
-        return SimpleNamespace(exito=True, stderr_crudo="")
-
-    monkeypatch.setattr(compiler, "compilar_archivos", compilar)
-    assert _compilar_con_daedalus(tmp_path / "harness.c", tmp_path / "bin", tmp_path) == (True, "")
-    assert llamadas[0][1]["flags_adicionales"] == ["-I", str(tmp_path.resolve())]
 
 
 def test_cli_new_con_funciones(tmp_path: Path):

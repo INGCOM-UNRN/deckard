@@ -20,10 +20,8 @@ from deckard.core.bank import guardar_ejercicio
 from deckard.core.bundle_offline import empaquetar_bundle_offline
 from deckard.core.consigna_linter import lint_consigna_ejercicio, lint_consigna_banco
 from deckard.core.duplicates import buscar_ejercicios_duplicados
-from deckard.core.memory_diagram import inferir_diagrama_desde_ejercicio, MarcoPila, BloqueHeap, generar_diagrama_memoria_ascii, generar_diagrama_memoria_mermaid
 from deckard.core.models import Ejercicio, NivelBloom
 from deckard.core.moodle_export import generar_moodle_xml_cuestionario, exportar_moodle_archivo
-from deckard.core.scaffold_steps import generar_esqueleto_con_pasos
 from deckard.core.terminology import verificar_consistencia_terminologica, auditar_terminologia_ejercicios
 from deckard.core.tone_checker import auditar_tono_consigna, auditar_tono_banco
 
@@ -59,36 +57,6 @@ def test_terminology_consistency(tmp_path: Path):
     res = runner.invoke(app, ["check-terms", "ej-terms", "--banco", str(tmp_path)])
     assert res.exit_code == 0
     assert "Auditoría Terminológica" in res.stdout
-
-
-def test_memory_diagram(tmp_path: Path):
-    ej = _crear_ejercicio_base(
-        tmp_path,
-        "ej-mem",
-        "Manejo Dinámico de Memoria",
-        "Reservar memoria con malloc para un vector de punteros en el Heap."
-    )
-    # ASCII
-    diag_ascii = inferir_diagrama_desde_ejercicio(ej, formato="ascii")
-    assert "STACK (Memoria Automática)" in diag_ascii
-    assert "HEAP (Memoria Dinámica)" in diag_ascii
-    assert "0x55a1b0" in diag_ascii
-
-    # Mermaid
-    diag_mermaid = inferir_diagrama_desde_ejercicio(ej, formato="mermaid")
-    assert "graph LR" in diag_mermaid
-    assert 'subgraph STACK["Stack (Memoria Automática)"]' in diag_mermaid
-    assert 'subgraph HEAP["Heap (Memoria Dinámica)"]' in diag_mermaid
-
-    # Test CLI (sin bishop: el esquema ilustrativo; con bishop y solucion.c, la memoria real)
-    from unittest.mock import patch
-    salida_txt = tmp_path / "diagrama.txt"
-    with patch("shutil.which", return_value=None):
-        res = runner.invoke(app, ["diagram-memory", "ej-mem", "--banco", str(tmp_path), "-o", str(salida_txt)])
-    assert res.exit_code == 0
-    assert salida_txt.is_file()
-    assert "STACK" in salida_txt.read_text(encoding="utf-8")
-    assert "pasa a bishop" in res.stdout
 
 
 def test_export_moodle(tmp_path: Path):
@@ -143,23 +111,6 @@ def test_consigna_linter(tmp_path: Path):
     res = runner.invoke(app, ["lint-consigna", "ej-lint", "--banco", str(tmp_path)])
     assert res.exit_code == 0
     assert "LINT_NULL_PTR" in res.stdout
-
-
-def test_scaffold_steps(tmp_path: Path):
-    ej = _crear_ejercicio_base(tmp_path, "ej-scaffold", "Contar Pares", "Contar cantidad de elementos pares en un arreglo.")
-    out_c = tmp_path / "esqueleto_pasos.c"
-    codigo = generar_esqueleto_con_pasos(ej, ruta_salida=out_c)
-
-    assert "PASO 1 [Precondiciones y Validación de Entrada]" in codigo
-    assert "PASO 2 [Casos Base y Casos Borde]" in codigo
-    assert "PASO 3 [Lógica Algorítmica Principal]" in codigo
-    assert "PASO 4 [Limpieza de Recursos y Retorno]" in codigo
-    assert out_c.is_file()
-
-    # Test CLI
-    res = runner.invoke(app, ["scaffold", "ej-scaffold", "--steps", "--banco", str(tmp_path)])
-    assert res.exit_code == 0
-    assert "PASO 1" in res.stdout
 
 
 def test_bundle_offline(tmp_path: Path):

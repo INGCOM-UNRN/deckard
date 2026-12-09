@@ -46,7 +46,7 @@ from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
 from deckard.core.huella_casos import casos_verificacion
 from deckard.core.hijitus import consigna_hijitus_md, enlace_guia_hijitus, enlace_hijitus, figuras_a_imagenes, url_repositorio
-from deckard.core.init_tests import generar_suite_tests_c
+from deckard.core.lenguajes import HerramientaFallo, HerramientaNoDisponible, llamar, perfil
 from deckard.core.markdown_html import (
     ResultadoMarkdownHtml,
     hoja_pygments,
@@ -92,14 +92,6 @@ TITULO_POR_OMISION = "Banco de ejercicios"
 FACETAS_SOPORTADAS: Dict[str, str] = {
     "cursada": "Cursada", "subtema": "Subtema", "familia": "Familia", "tipo": "Tipo",
     "tipo_entrega": "Entrega", "lenguaje": "Lenguaje", "modulo": "Módulo",
-}
-DESCRIPCIONES_POR_LENGUAJE: Dict[str, str] = {
-    "c": ("Ejercicios prácticos de C con sus casos de prueba, pistas progresivas y paquetes `.ripkg` "
-          "para verificarlos en tu máquina con `ripley`."),
-    "java": ("Ejercicios prácticos de Java y programación orientada a objetos, con sus suites JUnit, "
-             "pistas progresivas y el código inicial de cada práctica."),
-    "python": ("Ejercicios de Python con pistas progresivas, para resolver en el navegador con hijitus, "
-               "en texto o con bloques."),
 }
 
 DIR_ASSETS = "assets"
@@ -174,7 +166,7 @@ def _es_externo(href: str) -> bool:
 
 @dataclass
 class Advertencia:
-    tipo: str        # svg_faltante | apunte_slug | guia_vacia
+    tipo: str        # svg_faltante | apunte_slug | guia_vacia | deckard_c_faltante
     origen: str
     mensaje: str
 
@@ -259,7 +251,10 @@ def distribucion_bloom(g: GuiaSitio) -> Dict[str, int]:
 
 
 def _cabecera_h(e: EjercicioSitio) -> Optional[str]:
+    """Los prototipos de un ejercicio C (la cabecera del ejercicio, o la generada desde `funciones`)."""
     ej = e.ejercicio
+    if not ej.perfil.prototipos:
+        return None
     if ej.header_c and ej.header_c.strip():
         return ej.header_c
     if ej.funciones:
@@ -545,6 +540,7 @@ class _Constructor:
         self.ejercicios: List[EjercicioSitio] = []
         self.guias: List[GuiaSitio] = []
         self.paquetes: Dict[str, Path] = {}
+        self.suites_c: Dict[str, Dict[str, str]] = {}  # id → {framework: código}, de deckard-c
         self.por_dir: Dict[Path, EjercicioSitio] = {}
         self.por_id: Dict[str, EjercicioSitio] = {}
         self.sitio_ctx: Dict[str, Any] = {}
@@ -674,10 +670,28 @@ class _Constructor:
             "lenguaje_nombre": ej.lenguaje_nombre,
         }
 
+    def preparar_suites_c(self) -> None:
+        """Las suites .c descargables de los ejercicios C con casos, de una sola llamada a deckard-c."""
+        dirs = {e.ejercicio.id: e.dir for e in self.ejercicios
+                if e.ejercicio.perfil.suites_descargables and e.dir is not None
+                and (e.ejercicio.tests_funciones or any((e.dir / "tests").glob("*.in")))}
+        if not dirs:
+            return
+        try:
+            datos = llamar(perfil("c"), ["suites", *map(str, dirs.values()), "--casos-es"], timeout=600)
+        except (HerramientaNoDisponible, HerramientaFallo) as exc:
+            aviso = Advertencia("deckard_c_faltante", os.fspath(self.op.banco),
+                                f"{exc}: las consignas de C se publican sin las suites .c descargables.")
+            (self.resumen.advertencias if self.op.permitir_invalidos else self.resumen.errores).append(aviso)
+            return
+        for informe in datos.get("ejercicios", []):
+            if informe.get("id") in dirs and isinstance(informe.get("suites"), dict):
+                self.suites_c[informe["id"]] = informe["suites"]
+
     def _hijitus_md(self, e: EjercicioSitio) -> Optional[str]:
         """Ruta (relativa a la salida) del `.hijitus.md` de un ejercicio Python que se trabaja en hijitus."""
         ej = e.ejercicio
-        return _sin_ext(pagina_ejercicio_html(e)) + ".hijitus.md" if ej.es_python and ej.hijitus else None
+        return _sin_ext(pagina_ejercicio_html(e)) + ".hijitus.md" if ej.perfil.hijitus and ej.hijitus else None
 
     def _repo_href(self, e: EjercicioSitio) -> Optional[str]:
         if not self.repositorio:
@@ -843,34 +857,35 @@ class _Constructor:
         tests_casos = cargar_tests_ejercicio(e.dir)
         tests_treadstone_ruta, tests_assert_ruta = self._tests_c_ejercicio(e, pagina, tests_casos)
 
+        p = ej.perfil
+        resumen_ej = self._resumen_ejercicio(e, pagina)
         ficha = {
-            **self._resumen_ejercicio(e, pagina),
+            **resumen_ej,
             "subtema": ej.subtema,
             "unidad": ej.unidad,
             "tipo": _valor(ej.tipo),
             "tipo_entrega": ej.tipo_entrega,
             "visibilidad_solucion": _visibilidad(e),
             "cabecera_h": cabecera,
-            "cabecera_h_html": resaltar(cabecera, ej.lexer if ej.es_java else "c") if cabecera else None,
+            "cabecera_h_html": resaltar(cabecera, "c") if cabecera else None,
             "header_name": ej.header_name or f"{ej.id}.h",
             "enunciado_html": enunciado.html,
             "tests_casos": tests_casos,
-            "tests_funciones": [t.model_dump(exclude_none=True) for t in ej.tests_funciones],
+            "tests_funciones": [t.model_dump(exclude_none=True) for t in ej.tests_funciones] if p.prototipos else [],
             "tests_treadstone_href": self.enlaces.url(tests_treadstone_ruta, pagina) if tests_treadstone_ruta else None,
             "tests_assert_href": self.enlaces.url(tests_assert_ruta, pagina) if tests_assert_ruta else None,
-            "funciones": [f.model_dump(exclude_none=True) | {"firma": f.firma} for f in ej.funciones],
+            "funciones": [f.model_dump(exclude_none=True) | {"firma": f.firma} for f in ej.funciones] if p.prototipos else [],
             "rubrica": [r.model_dump() for r in (ej.rubrica or [])],
             "pistas_html": [p.html for p in pistas],
             "solucion_html": (resaltar(ej.solucion_c, ej.lexer) if (ej.solucion_c or "").strip() else None) if visible else None,
             # Multiarchivo (Java): una pestaña por archivo, con la ruta de paquete.
             "solucion_archivos": _archivos_codigo(ej.archivos_solucion, ej.lexer) if visible else [],
             "explicacion_html": self._markdown(ej.explicacion_md, e, pagina, "explicacion").html if visible and ej.explicacion_md.strip() else None,
-            "starter_archivos": _archivos_codigo(ej.archivos_starter, ej.lexer) if (ej.es_java or ej.es_python) else [],
-            "contrato": self._contrato(ej),
+            "starter_archivos": _archivos_codigo(ej.archivos_starter, ej.lexer) if p.multiarchivo else [],
+            "contrato": self._contrato(ej) if p.contrato else None,
             "toolchain": ej.herramienta,
-            "version_jdk": ej.version_jdk,
-            "comando": (f"python3 {ej.id}.py" if ej.es_python else f"ripley run {ej.id}.ripkg" if not ej.es_java
-                        else ("mvn test" if ej.herramienta == "maven" else "gradle test")),
+            "version_jdk": ej.version_jdk if p.contrato else None,
+            "comando": p.comando(ej, con_ripkg=bool(resumen_ej["ripkg_href"])),
             "hijitus_href": self._hijitus_href(e),
             "repo_href": self._repo_href(e),
             "relaciones": self._relaciones_ctx(ej.id, pagina),
@@ -898,21 +913,23 @@ class _Constructor:
         pagina: str,
         tests_casos: List[Dict[str, str]],
     ) -> Tuple[Optional[str], Optional[str]]:
-        """Genera suites .c descargables (Treadstone y assert.h) para ejercicios C con casos."""
+        """Las suites .c descargables (Treadstone y assert.h) de un ejercicio C con casos; las genera
+        deckard-c (`preparar_suites_c`)."""
         ej = e.ejercicio
-        if ej.es_java or (not ej.tests_funciones and not tests_casos):
+        suites = self.suites_c.get(ej.id) if ej.perfil.suites_descargables else None
+        if not suites:
             return None, None
         carpeta = posixpath.dirname(pagina)
-        ruta_treadstone = f"{carpeta}/test_{ej.id}_treadstone.c"
-        ruta_assert = f"{carpeta}/test_{ej.id}_assert.c"
-        for ruta, fw in ((ruta_treadstone, "p1_test"), (ruta_assert, "assert")):
+        rutas: Dict[str, Optional[str]] = {"p1_test": None, "assert": None}
+        for fw, nombre in (("p1_test", "treadstone"), ("assert", "assert")):
+            if not suites.get(fw):
+                continue
+            ruta = f"{carpeta}/test_{ej.id}_{nombre}.c"
             destino = self.tmp / ruta
             destino.parent.mkdir(parents=True, exist_ok=True)
-            destino.write_text(
-                generar_suite_tests_c(ej, framework=fw, tests_casos=tests_casos),
-                encoding="utf-8",
-            )
-        return ruta_treadstone, ruta_assert
+            destino.write_text(suites[fw], encoding="utf-8")
+            rutas[fw] = ruta
+        return rutas["p1_test"], rutas["assert"]
 
     def md_ejercicio(self, e: EjercicioSitio) -> None:
         ej = e.ejercicio
@@ -988,7 +1005,15 @@ class _Constructor:
             "hijitus_md": self._hijitus_md(e),
             "repositorio": self._repo_href(e),
         })
-        if e.ejercicio.es_python:
+        p = e.ejercicio.perfil
+        # Lo que no es del lenguaje del ejercicio no va en su ficha.
+        fuera = ([] if p.prototipos else ["cabecera_h", "solucion_c", "funciones"]) + \
+                ([] if p.contrato else ["version_jdk", "contrato"]) + \
+                ([] if p.multiarchivo else ["archivos_solucion", "archivos_starter"]) + \
+                ([] if p.hijitus else ["hijitus_md"]) + ([] if p.ripkg else ["ripkg"])
+        for clave in fuera:
+            entrada.pop(clave, None)
+        if p.hijitus:
             # Los casos públicos con la semántica de deckard-python §3, y los de verificación sin
             # la salida (§3.4). Los de tests/ocultos/ no salen.
             entrada["comparar"] = e.ejercicio.comparar or "lineas"
@@ -1131,7 +1156,7 @@ class _Constructor:
                 entrada[faceta["campo"]] = _valor(getattr(ej, faceta["campo"], None))
             if ej.lenguaje != "c":
                 entrada["lenguaje"] = ej.lenguaje
-            if ej.es_python:  # lo que hijitus necesita para sus guías (docs de hijitus, banco-ejercicios §4.1)
+            if ej.perfil.hijitus:  # lo que hijitus necesita para sus guías (docs de hijitus, banco-ejercicios §4.1)
                 entrada["hijitus"] = bool(ej.hijitus)
                 if (md := self._hijitus_md(e)) is not None:
                     entrada["hijitus_md"] = md
@@ -1258,13 +1283,17 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
         for e in ejercicios:
             conteo_lenguajes[e.ejercicio.lenguaje] = conteo_lenguajes.get(e.ejercicio.lenguaje, 0) + 1
         lenguaje = str(config.get("lenguaje") or (max(conteo_lenguajes, key=lambda k: conteo_lenguajes[k]) if conteo_lenguajes else "c"))
-        descripcion = str(config.get("descripcion") or theme.descripcion_sitio or DESCRIPCIONES_POR_LENGUAJE.get(lenguaje, DESCRIPCIONES_POR_LENGUAJE["c"]))
+        p_sitio = perfil(lenguaje)
+        descripcion = str(config.get("descripcion") or theme.descripcion_sitio or p_sitio.descripcion_sitio)
         c.sitio_ctx = {
             "titulo": str(config.get("titulo") or theme.titulo_sitio or TITULO_POR_OMISION),
             "descripcion": descripcion,
             "descripcion_html": renderizar_inline_html(descripcion),
             "lenguaje": lenguaje,
-            "lenguaje_nombre": {"c": "C", "java": "Java", "python": "Python"}.get(lenguaje, lenguaje),
+            "lenguaje_nombre": p_sitio.nombre if lenguaje == p_sitio.clave else lenguaje,
+            # «Cómo practicar» de la portada: el de ripley con .ripkg, el de Gradle o el de hijitus.
+            "practicar": {"titulo": p_sitio.practicar_titulo, "pasos": list(p_sitio.practicar_pasos),
+                          "mostrar": bool(p_sitio.practicar_pasos) and (op.paquetes or not p_sitio.ripkg)},
             "facetas": c.facetas,
             "version": __version__,
             "hash_build": calcular_hash_build(theme, ejercicios, [p for p in (op.temas,) if p is not None]
@@ -1278,6 +1307,7 @@ def construir_sitio_html(op: OpcionesHtml) -> ResumenHtml:
 
         c.estaticos()
         c.preparar_ayudas()
+        c.preparar_suites_c()
         for e in ejercicios:
             c.pagina_ejercicio(e)
         por_tema = _por_tema(ejercicios)

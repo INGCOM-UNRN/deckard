@@ -43,7 +43,7 @@ def test_el_esquema_publicado_esta_al_dia():
 def test_comandos_agrupados_y_alias_con_aviso(tmp_path):
     assert runner.invoke(app, ["quality", "--help"]).exit_code == 0
     nuevo = runner.invoke(app, ["exercise", "--help"])
-    assert "scaffold" in nuevo.stdout
+    assert "variant" in nuevo.stdout and "scaffold" not in nuevo.stdout  # scaffold pasó a deckard-c
     viejo = runner.invoke(app, ["check-terms", "--help"])
     assert viejo.exit_code == 0
     principal = runner.invoke(app, ["--help"]).stdout

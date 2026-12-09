@@ -27,7 +27,6 @@ from deckard.cli import (  # noqa: F401  (el import registra los comandos vía s
     improve,
     qol_a,
     qol_b,
-    cubrir,
     sitio,
     practica_gradle,
 )

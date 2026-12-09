@@ -1,4 +1,7 @@
-"""Mejoras QoL (grupo A): init-tests, to-md, from-md, export-web, sanitizers, acsl-tests, export-anki, rubric, init-io-files, select-prereqs."""
+"""Mejoras QoL (grupo A): to-md, from-md, export-web, export-anki, rubric, select-prereqs.
+
+init-tests, sanitizers, acsl-tests e init-io-files pasaron a deckard-c (ver `agrupacion.MOVIDOS_A_DECKARD_C`).
+"""
 
 from __future__ import annotations
 
@@ -24,24 +27,9 @@ from deckard.cli._shared import (
 )
 
 # ---------------------------------------------------------------------------
-# Nuevas Mejoras QoL: init-tests, to-md, from-md, export-web, sanitizers,
-# acsl-tests, anki, rubric, io-files, select-prereqs
+# Mejoras QoL: to-md, from-md, export-web, anki, rubric, select-prereqs
 # ---------------------------------------------------------------------------
 
-
-
-@app.command("init-tests")
-def cmd_init_tests(
-    ejercicio_id: str = typer.Argument(..., help="ID del ejercicio o ruta al directorio del ejercicio."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-    framework: str = typer.Option("p1_test", "--framework", "-f", help="Framework de aserciones: 'p1_test' o 'assert'."),
-    force: bool = typer.Option(False, "--force", help="Sobrescribir archivos existentes."),
-) -> None:
-    """Genera plantillas de tests unitarios embebidas en C utilizando p1_test o assert."""
-    from deckard.core.init_tests import inicializar_tests_ejercicio
-    dir_ej = _resolver_dir_ejercicio(ejercicio_id, banco)
-    test_file = inicializar_tests_ejercicio(dir_ej, framework=framework, sobrescribir=force)
-    console.print(f"[bold green]✓ Tests ({framework}) generados en:[/bold green] [cyan]{test_file}[/cyan]")
 
 
 @app.command("to-md")
@@ -103,76 +91,6 @@ def cmd_export_web(
     res = exportar_web_estatica(ejercicios, salida, titulo_guia=titulo, formato_myst=myst)
     fmt = "MyST Markdown" if myst else "HTML Estático"
     console.print(f"[bold green]✓ Sitio ({fmt}) generado en:[/bold green] [cyan]{res}[/cyan]")
-
-
-@app.command("audit-sanitizers")
-@app.command("sanitizers")
-def cmd_audit_sanitizers(
-    target: str = typer.Argument(..., help="ID de ejercicio o directorio."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-) -> None:
-    """Audita la solución modelo contra fugas de memoria (ASan) y comportamientos indefinidos (UBSan)."""
-    import json as _json
-    import shutil as _shutil
-    import subprocess as _subprocess
-
-    from deckard.core.sanitizer_audit import ResultadoSanitizer, auditar_solucion_sanitizers
-    dir_ej = _resolver_dir_ejercicio(target, banco)
-    console.print("[yellow]Aviso:[/yellow] `deckard sanitizers` pasa a tetsuo (`tetsuo check solucion.c`), "
-                  "el dueño de los sanitizers (N-ECO-12); este comando se va a retirar.")
-    tetsuo = _shutil.which("tetsuo")
-    solucion = dir_ej / "solucion.c"
-    if tetsuo and solucion.is_file():
-        proc = _subprocess.run([tetsuo, "check", str(solucion), "--json"], capture_output=True, text=True)
-        try:
-            datos = _json.loads(proc.stdout)
-        except ValueError:
-            datos = None
-        # Sin instrumentar (no hay libasan, o la solución no compila sola) tetsuo no dice nada de la
-        # solución: se usa la auditoría propia, que sabe compilar el ejercicio con su main de prueba.
-        if datos is not None and datos.get("instrumented") is not False:
-            titulos = [d.get("title_es", "") for d in datos.get("diagnoses", [])]
-            res = ResultadoSanitizer(
-                ejercicio=dir_ej.name, ok=bool(datos.get("ok")),
-                leak_detected=any(d.get("error_tag") == "memory-leak" for d in datos.get("diagnoses", [])),
-                ub_detected=any(d.get("sanitizer_type") == "UndefinedBehaviorSanitizer" for d in datos.get("diagnoses", [])),
-                detalle="tetsuo: sin violaciones" if datos.get("ok") else ("tetsuo: " + "; ".join(titulos) if titulos
-                                                                           else datos.get("raw_output", "")[:300]))
-        else:
-            res = auditar_solucion_sanitizers(dir_ej)
-    else:
-        res = auditar_solucion_sanitizers(dir_ej)
-    if res.ok:
-        console.print(f"[bold green]{res.marca} {res.ejercicio}:[/bold green] {res.detalle}")
-    else:
-        console.print(f"[bold red]{res.marca} {res.ejercicio}:[/bold red] {res.detalle}")
-        raise typer.Exit(code=1)
-
-
-@app.command("acsl-tests")
-def cmd_acsl_tests(
-    ejercicio_id: str = typer.Argument(..., help="ID de ejercicio o directorio."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-    apply: bool = typer.Option(False, "--apply", "-a", help="Guardar los tests sintetizados en ejercicio.yaml."),
-) -> None:
-    """Sintetiza casos de prueba a partir de contratos formales ACSL (requires/ensures)."""
-    from deckard.core.acsl_synth import sintetizar_tests_de_acsl, actualizar_ejercicio_con_tests_acsl
-    dir_ej = _resolver_dir_ejercicio(ejercicio_id, banco)
-    ej = cargar_ejercicio(dir_ej)
-    tests = sintetizar_tests_de_acsl(ej)
-    if not tests:
-        console.print(f"[yellow]No se encontraron contratos ACSL en la solución de '{ej.id}'.[/yellow]")
-        return
-
-    console.print(f"[bold cyan]Se sintetizaron {len(tests)} casos de prueba ACSL para '{ej.id}':[/bold cyan]")
-    for t in tests:
-        console.print(f"  • [bold]{t.nombre}[/bold] ({t.funcion}): {t.descripcion}")
-
-    if apply:
-        agregados = actualizar_ejercicio_con_tests_acsl(dir_ej)
-        console.print(f"[bold green]✓ Se incorporaron {agregados} tests a ejercicio.yaml.[/bold green]")
-    else:
-        console.print("[dim]Ejecutá con --apply para agregarlos permanentemente al ejercicio.[/dim]")
 
 
 @app.command("export-anki")
@@ -290,19 +208,6 @@ def _calificar(eval_results: Path, pesos: dict, salida: Path, titulo: str) -> No
     console.print(f"[bold green]✓ Calificaciones:[/bold green] [cyan]{csv_path}[/cyan] · "
                   f"devoluciones en [cyan]{devoluciones}[/cyan]")
     console.print("Para importarlas en la tarea de Moodle: [bold]dredd moodle paquete --planilla <hoja de la tarea>[/bold]")
-
-
-@app.command("init-io-files")
-def cmd_init_io_files(
-    ejercicio_id: str = typer.Argument(..., help="ID del ejercicio."),
-    modo: str = typer.Option("binario", "--modo", "-m", help="Tipo de archivo: 'binario' o 'texto'/'csv'."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-) -> None:
-    """Inicializa plantillas y fixtures para ejercicios basados en flujos de archivos."""
-    from deckard.core.io_files import scaffolding_ejercicio_archivos
-    dir_ej = _resolver_dir_ejercicio(ejercicio_id, banco)
-    scaffolding_ejercicio_archivos(dir_ej, modo=modo)
-    console.print(f"[bold green]✓ Scaffolding de archivos ({modo}) generado en:[/bold green] [cyan]{dir_ej}[/cyan]")
 
 
 @app.command("select-prereqs")

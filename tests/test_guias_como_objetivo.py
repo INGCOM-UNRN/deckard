@@ -12,7 +12,6 @@ from typer.testing import CliRunner
 
 from deckard.cli import app
 from deckard.core.models import CasoTestFuncion, Ejercicio, FuncionSpec, NivelBloom
-from deckard.core.notebook import generar_notebook_ejercicio
 
 runner = CliRunner()
 
@@ -46,12 +45,3 @@ def test_exercise_variant_escribe_una_guia(tmp_path):
     assert datos["nombre"] == "Guía de prueba (Variante Recuperatorio)"
     assert datos["ejercicios"] == ["ejemplo-invertir"]
 
-
-def test_notebook_con_casos_de_funcion():
-    ej = Ejercicio(
-        id="suma", titulo="Suma", tema="funciones", bloom=NivelBloom.APLICAR, minutos_estimados=10,
-        funciones=[FuncionSpec(nombre="suma", retorno="int", parametros="int a, int b")],
-        tests_funciones=[CasoTestFuncion(nombre="basico", funcion="suma", args="2, 3", retorno_esperado="5")],
-    )
-    texto = str(generar_notebook_ejercicio(ej))
-    assert "suma(2, 3) == 5" in texto

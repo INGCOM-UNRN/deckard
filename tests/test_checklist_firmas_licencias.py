@@ -15,7 +15,6 @@ from deckard.core.checklist import generar_checklist_ejercicio, generar_checklis
 from deckard.core.failure_hints import obtener_pista_falla
 from deckard.core.license_manager import inyectar_creditos_ejercicio, obtener_creditos_ejercicio
 from deckard.core.models import Ejercicio, FuncionSpec, NivelBloom
-from deckard.core.signature_checker import verificar_firmas_ejercicio
 
 runner = CliRunner()
 
@@ -40,42 +39,6 @@ def test_checklist(tmp_path: Path):
     res = runner.invoke(app, ["checklist", "ej-chk", "--banco", str(tmp_path)])
     assert res.exit_code == 0
     assert "Lista de Autoevaluación" in res.stdout
-
-
-def test_signature_checker(tmp_path: Path):
-    # Caso 1: Firma coincidente
-    ej_ok = Ejercicio(
-        id="ej-sig-ok",
-        titulo="Sumar Números",
-        tema="funciones",
-        bloom=NivelBloom.COMPRENDER,
-        minutos_estimados=15,
-        funciones=[FuncionSpec(nombre="sumar", retorno="int", parametros="int a, int b")],
-        solucion_c="int sumar(int a, int b) {\n    return a + b;\n}\n",
-    )
-    guardar_ejercicio(ej_ok, tmp_path)
-    disc_ok = verificar_firmas_ejercicio(ej_ok)
-    assert len(disc_ok) == 0
-
-    # Caso 2: Firma con retorno dispar o ausente
-    ej_bad = Ejercicio(
-        id="ej-sig-bad",
-        titulo="Calcular Promedio",
-        tema="funciones",
-        bloom=NivelBloom.APLICAR,
-        minutos_estimados=20,
-        funciones=[FuncionSpec(nombre="calcular_promedio", retorno="double", parametros="const int* v, size_t n")],
-        solucion_c="int calcular_promedio(const int* v, size_t n) {\n    return 0;\n}\n",
-    )
-    guardar_ejercicio(ej_bad, tmp_path)
-    disc_bad = verificar_firmas_ejercicio(ej_bad)
-    assert len(disc_bad) == 1
-    assert disc_bad[0].tipo == "RETORNO_DISPAR"
-
-    # CLI test
-    res = runner.invoke(app, ["check-signatures", "ej-sig-bad", "--banco", str(tmp_path)])
-    assert res.exit_code == 0
-    assert "Discrepancias de Firmas" in res.stdout
 
 
 def test_license_manager(tmp_path: Path):
@@ -117,45 +80,3 @@ def test_failure_hints():
     assert res.exit_code == 0
     assert "Pista Pedagógica" in res.stdout
 
-
-def test_llamada_recursiva_no_es_una_firma():
-    ej = Ejercicio(
-        id="ej-rec",
-        titulo="Buscar en ABB",
-        tema="arboles",
-        bloom=NivelBloom.APLICAR,
-        minutos_estimados=20,
-        funciones=[FuncionSpec(nombre="buscar", retorno="bool", parametros="const nodo_t *r, int c")],
-        solucion_c=("bool buscar(const nodo_t *r, int c)\n{\n    if (r == NULL)\n        return false;\n"
-                    "    if (c < r->c)\n        return buscar(r->izq, c);\n"
-                    "    else\n        return buscar(r->der, c);\n}\n"),
-    )
-    assert verificar_firmas_ejercicio(ej) == []
-
-
-def test_firma_con_puntero_a_funcion():
-    ej = Ejercicio(
-        id="ej-callback",
-        titulo="Integración numérica",
-        tema="matrices",
-        bloom=NivelBloom.APLICAR,
-        minutos_estimados=20,
-        funciones=[FuncionSpec(nombre="integrar", retorno="double", parametros="double (*f)(double), double x")],
-        solucion_c="double integrar(double (*f)(double), double x) { return f(x); }\n",
-    )
-    assert verificar_firmas_ejercicio(ej) == []
-
-
-@pytest.mark.parametrize("codigo", ["char *crear(void) { return NULL; }", "char* crear(void) { return NULL; }", "char * crear(void) { return NULL; }"])
-def test_firma_con_retorno_puntero(codigo):
-    ej = Ejercicio(id="puntero", titulo="Puntero", tema="memoria", bloom=NivelBloom.APLICAR,
-                   minutos_estimados=10, funciones=[FuncionSpec(nombre="crear", retorno="char *", parametros="void")],
-                   solucion_c=codigo)
-    assert verificar_firmas_ejercicio(ej) == []
-
-
-def test_firma_con_retorno_puntero_dispar():
-    ej = Ejercicio(id="puntero", titulo="Puntero", tema="memoria", bloom=NivelBloom.APLICAR,
-                   minutos_estimados=10, funciones=[FuncionSpec(nombre="crear", retorno="int *", parametros="void")],
-                   solucion_c="char *crear(void) { return NULL; }")
-    assert [d.tipo for d in verificar_firmas_ejercicio(ej)] == ["RETORNO_DISPAR"]

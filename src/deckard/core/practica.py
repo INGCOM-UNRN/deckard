@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from deckard.core.bank import buscar_ejercicios
 from deckard.core.guides import cargar_yaml_guia, resolver_ruta_guia
+from deckard.core.lenguajes import HerramientaFallo, HerramientaNoDisponible, llamar, perfil
 from deckard.core.models import PLANTILLA_LIBRERIA, Ejercicio, LibreriaGuia, TargetDocente
 
 PLANTILLA_TP = "https://github.com/INGCOM-UNRN-P1/plantilla-TP"
@@ -41,6 +42,23 @@ Indice = Dict[str, Tuple[Path, Ejercicio]]
 def indice(banco: Path) -> Indice:
     """Los ejercicios del banco por id (se lee una vez: el banco real tiene cientos)."""
     return {ej.id: (Path(d), ej) for d, ej in buscar_ejercicios(banco, recursivo=True)}
+
+
+def suites_p1_test(dirs: List[Path], ocultos: bool = False) -> Dict[str, str]:
+    """id → la suite p1_test de cada ejercicio (con `tests_ocultos` si `ocultos`). El código C lo genera
+    deckard-c (`deckard-c suites`); sin él, `RuntimeError` con cómo instalarlo."""
+    if not dirs:
+        return {}
+    argumentos = ["suites", *map(str, dirs), "--framework", "p1_test"] + (["--ocultos"] if ocultos else [])
+    try:
+        datos = llamar(perfil("c"), argumentos, timeout=300)
+    except (HerramientaNoDisponible, HerramientaFallo) as exc:
+        raise RuntimeError(f"las pruebas de la práctica las genera deckard-c: {exc}") from None
+    suites = {i["id"]: i["suites"]["p1_test"] for i in datos.get("ejercicios", []) if not i.get("error")}
+    faltan = [i.get("ejercicio") for i in datos.get("ejercicios", []) if i.get("error")]
+    if faltan:
+        raise RuntimeError(f"deckard-c no pudo generar las pruebas de {', '.join(map(str, faltan))}")
+    return suites
 
 
 class PracticaInvalida(Exception):
@@ -181,8 +199,6 @@ def _ultimo_commit(repositorio: str) -> Optional[str]:
 def generar_dredd(guia: GuiaPractica, banco: Path,
                   idx: Optional[Indice] = None) -> Tuple[str, Dict[str, str], Dict[str, Any]]:
     """(dredd.mk, fuentes extra relativas a la raíz de la práctica, targets.json)."""
-    from deckard.core.init_tests import generar_suite_tests_c
-
     idx = indice(banco) if idx is None else idx
 
     ids = [eid for eid, _ in guia.ejercicios]
@@ -205,12 +221,9 @@ def generar_dredd(guia: GuiaPractica, banco: Path,
         elif t.tipo == "bench":
             lineas.append(f"\tripley check . --bench '{t.cota}' --quiet")
         else:  # pruebas_ocultas: una suite por ejercicio, compilada contra el código del alumno
-            for eid in aplica:
-                ej = idx[eid][1] if eid in idx else None
-                if ej is None or not ej.tests_ocultos:
-                    continue
-                oculto = ej.model_copy(update={"tests_funciones": ej.tests_ocultos})
-                fuentes[f".dredd/ocultas/{eid}.c"] = generar_suite_tests_c(oculto, framework="p1_test")
+            con_ocultos = [idx[eid][0] for eid in aplica if eid in idx and idx[eid][1].tests_ocultos]
+            for eid, suite in suites_p1_test(con_ocultos, ocultos=True).items():
+                fuentes[f".dredd/ocultas/{eid}.c"] = suite
             lineas += [
                 "\t@test -f $(DREDD_DIR)/.dredd/ocultas/$(DREDD_EJERCICIO).c || "
                 "{ echo \"sin pruebas ocultas para $(DREDD_EJERCICIO)\"; exit 0; }",
@@ -300,8 +313,7 @@ def _copiar_del_banco(dir_ej: Path, destino: Path, ej: Ejercicio, renombrar_h: O
     if ej.starter_code.strip() and not (dir_ej / "main.c").is_file():
         (destino / "main.c").write_text(ej.starter_code, encoding="utf-8")
     if not (dir_ej / "prueba.c").is_file() and ej.tests_funciones:
-        from deckard.core.init_tests import generar_suite_tests_c
-        (destino / "prueba.c").write_text(generar_suite_tests_c(ej, framework="p1_test"), encoding="utf-8")
+        (destino / "prueba.c").write_text(suites_p1_test([dir_ej])[ej.id], encoding="utf-8")
 
 
 def _leeme(guia: GuiaPractica) -> str:

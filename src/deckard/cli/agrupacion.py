@@ -38,11 +38,10 @@ REUBICACION: Dict[str, Tuple[str, str]] = {
     "license-manager": ("bank", "license-manager"),
     # verify
     "fuzz": ("verify", "fuzz"), "audit": ("verify", "audit"), "test-harness": ("verify", "test-harness"),
-    "audit-sanitizers": ("verify", "sanitizers"), "sanitizers": ("verify", "sanitizers"),
     "multiplex": ("verify", "multiplex"),
     # export
     "export-classroom": ("export", "classroom"), "publish-classroom": ("export", "publish-classroom"),
-    "export-notebook": ("export", "notebook"), "export-moodle": ("export", "moodle"),
+    "export-moodle": ("export", "moodle"),
     "export-web": ("export", "web"), "export-anki": ("export", "anki"), "anki": ("export", "anki"),
     "export-hints": ("export", "hints"), "hints": ("export", "hints"), "to-md": ("export", "to-md"),
     "from-md": ("export", "from-md"), "bundle-offline": ("export", "bundle-offline"),
@@ -53,16 +52,46 @@ REUBICACION: Dict[str, Tuple[str, str]] = {
     "check-ambiguity": ("quality", "ambiguity"), "audit-statements": ("quality", "statements"),
     "spellcheck": ("quality", "spellcheck"), "grammar": ("quality", "grammar"),
     "languagetool": ("quality", "languagetool"), "find-duplicates": ("quality", "duplicates"),
-    "check-signatures": ("quality", "signatures"), "checklist": ("quality", "checklist"),
+    "checklist": ("quality", "checklist"),
     "audit-guide": ("quality", "guide"), "check-load": ("quality", "load"),
     # exercise
-    "new": ("exercise", "new"), "scaffold": ("exercise", "scaffold"), "variant": ("exercise", "variant"),
-    "compose-variant": ("exercise", "compose-variant"), "init-tests": ("exercise", "init-tests"),
-    "init-io-files": ("exercise", "init-io-files"), "acsl-tests": ("exercise", "acsl-tests"),
+    "new": ("exercise", "new"), "variant": ("exercise", "variant"),
+    "compose-variant": ("exercise", "compose-variant"),
     "rubric": ("exercise", "rubric"), "failure-hints": ("exercise", "failure-hints"),
-    "diagram-memory": ("exercise", "diagram-memory"), "diagram": ("exercise", "diagram"),
+    "diagram": ("exercise", "diagram"),
     "ascii-diagram": ("exercise", "ascii-diagram"), "diagram-ascii": ("exercise", "ascii-diagram"),
 }
+
+
+# Lo técnico de C pasó a deckard-c (`deckard.core.lenguajes`). Los nombres viejos (sueltos y en su grupo)
+# quedan ocultos y sólo dicen qué comando usar: nombre en deckard → comando de deckard-c.
+MOVIDOS_A_DECKARD_C: Dict[Tuple[str, ...], str] = {
+    ("init-tests",): "init-tests", ("exercise", "init-tests"): "init-tests",
+    ("init-io-files",): "init-io", ("exercise", "init-io-files"): "init-io",
+    ("acsl-tests",): "acsl", ("exercise", "acsl-tests"): "acsl",
+    ("scaffold",): "scaffold", ("exercise", "scaffold"): "scaffold",
+    ("diagram-memory",): "memoria", ("exercise", "diagram-memory"): "memoria",
+    ("exercise", "cubrir"): "cubrir",
+    ("sanitizers",): "sanitizers", ("audit-sanitizers",): "sanitizers", ("verify", "sanitizers"): "sanitizers",
+    ("check-signatures",): "firmas", ("quality", "signatures"): "firmas",
+    ("export-notebook",): "notebook", ("export", "notebook"): "notebook",
+}
+
+
+def _movido(ruta: Tuple[str, ...], nuevo: str):
+    def comando(ctx: typer.Context) -> None:
+        sugerido = " ".join(["deckard-c", nuevo, *ctx.args])
+        print(f"`deckard {' '.join(ruta)}` pasó a deckard-c: `{sugerido}` "
+              "(lo técnico de C es de deckard-c: https://github.com/INGCOM-UNRN-P1/deckard-c).", file=sys.stderr)
+        raise typer.Exit(code=2)
+    return comando
+
+
+def registrar_movidos() -> None:
+    for ruta, nuevo in MOVIDOS_A_DECKARD_C.items():
+        app = _shared.app if len(ruta) == 1 else GRUPOS[ruta[0]]
+        app.command(ruta[-1], hidden=True, add_help_option=False,
+                    context_settings={"allow_extra_args": True, "ignore_unknown_options": True})(_movido(ruta, nuevo))
 
 
 def _con_aviso(callback, viejo: str, nuevo: str):
@@ -90,3 +119,4 @@ def aplicar() -> None:
 
 
 aplicar()
+registrar_movidos()

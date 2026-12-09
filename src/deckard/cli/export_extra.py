@@ -1,4 +1,7 @@
-"""Comandos de exportación e integración adicionales: export-classroom, export-notebook, check-load, variant, sync."""
+"""Comandos de exportación e integración adicionales: export-classroom, check-load, variant, sync.
+
+export-notebook (kernel C) pasó a `deckard-c notebook`.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,6 @@ import typer
 
 from deckard.core.bank import (
     buscar_ejercicios,
-    cargar_ejercicio,
 )
 from deckard.core.guides import (
     cargar_guia_con_ejercicios,
@@ -44,32 +46,6 @@ def cmd_export_classroom(
     console.print(f"[bold green]✓ Asignación de GitHub Classroom generada exitosamente:[/bold green]")
     console.print(f"  • Directorio: [cyan]{res_dir}[/cyan]")
     console.print(f"  • Workflow CI: [dim]{res_dir / '.github' / 'workflows' / 'classroom.yml'}[/dim]")
-
-
-@app.command("export-notebook")
-def cmd_export_notebook(
-    ejercicio_id: str = typer.Argument(..., help="ID del ejercicio o ruta al directorio del ejercicio."),
-    salida: Optional[Path] = typer.Option(None, "--output", "-o", help="Ruta de destino del archivo .ipynb."),
-    banco: Path = typer.Option(Path("banco"), "--banco", "-b", help="Directorio raíz del banco."),
-) -> None:
-    """Exporta un ejercicio en formato interactivo Jupyter Notebook (.ipynb) con kernel C."""
-    from deckard.core.notebook import exportar_ejercicio_notebook
-
-    ej = None
-    if Path(ejercicio_id).is_dir():
-        ej = cargar_ejercicio(Path(ejercicio_id))
-    else:
-        matches = buscar_ejercicios(banco, patron=ejercicio_id, recursivo=True)
-        if matches:
-            ej = matches[0][1]
-
-    if not ej:
-        console.print(f"[bold red]No se encontró el ejercicio '{ejercicio_id}'.[/bold red]")
-        raise typer.Exit(code=1)
-
-    out_file = salida or Path(f"{ej.id}.ipynb")
-    exportar_ejercicio_notebook(ej, out_file)
-    console.print(f"[bold green]✓ Jupyter Notebook C generado con éxito en:[/bold green] [cyan]{out_file}[/cyan]")
 
 
 @app.command("check-load")

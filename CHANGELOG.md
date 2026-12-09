@@ -4,6 +4,24 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/);
 versiones según [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Cambiado
+
+- Lo técnico de C pasó a [deckard-c](https://github.com/INGCOM-UNRN-P1/deckard-c), que deckard llama como
+  subproceso (`DECKARD_C`, PATH o el extra `c`): `verify`, las firmas y la solución de relleno de `bank lint`,
+  el starter de `bank lint --compilar`, las suites `.c` de `export html` y las de la práctica.
+- Perfiles por lenguaje (`deckard.core.lenguajes`): el sitio ofrece a cada lenguaje sólo lo suyo. El índice
+  de un banco Python ya no muestra los pasos de ripley y Gradle, y las fichas JSON ya no llevan campos de
+  otros lenguajes (`solucion_c`, `cabecera_h`, `contrato`, `hijitus_md`…).
+- `deckard doctor` revisa deckard-c y deckard-python según los lenguajes del banco.
+- El extra `ecosistema` (daedalus, nostromo) ahora instala `deckard-c[ecosistema]`.
+
+### Quitado
+
+- `exercise init-tests`, `init-io-files`, `acsl-tests`, `scaffold`, `diagram-memory` y `cubrir`, `verify
+  sanitizers`, `quality signatures` y `export notebook`: están en deckard-c. El nombre viejo dice cuál usar.
+
 ## [2027-A.0] - 2026-12-02
 
 ### Agregado

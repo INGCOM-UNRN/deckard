@@ -107,12 +107,8 @@ TipoDeclaracion = Literal["class", "abstract class", "interface", "enum", "recor
 Visibilidad = Literal["public", "protected", "package", "private"]
 ReglaArquitectura = Literal["dominio-sin-consola", "excepciones-catedra", "contratos-javadoc"]
 
-LENGUAJES: Dict[str, Dict[str, str]] = {
-    "c": {"nombre": "C", "lexer": "c", "extension": ".c", "toolchain": "gcc"},
-    "java": {"nombre": "Java", "lexer": "java", "extension": ".java", "toolchain": "javac"},
-    "python": {"nombre": "Python", "lexer": "python", "extension": ".py", "toolchain": "python"},
-}
-TOOLCHAINS_POR_LENGUAJE: Dict[str, tuple] = {"c": ("gcc",), "java": ("javac", "gradle", "maven"), "python": ("python",)}
+# Lo que distingue a cada lenguaje (y qué ofrece su sitio) está en `deckard.core.lenguajes`.
+from deckard.core.lenguajes import LENGUAJES, TOOLCHAINS_POR_LENGUAJE, PerfilLenguaje, perfil  # noqa: E402
 
 
 def _visibilidad_java(v: str) -> str:
@@ -363,6 +359,11 @@ class Ejercicio(BaseModel):
     @property
     def es_python(self) -> bool:
         return self.lenguaje == "python"
+
+    @property
+    def perfil(self) -> PerfilLenguaje:
+        """Qué ofrece el sitio para el lenguaje del ejercicio y quién hace lo técnico."""
+        return perfil(self.lenguaje)
 
     @property
     def herramienta(self) -> str:

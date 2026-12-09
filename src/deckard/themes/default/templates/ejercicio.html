@@ -19,7 +19,7 @@
   {% if e.ripkg_href %}
   <a class="boton" href="{{ e.ripkg_href }}" download>📦 Descargar {{ e.id }}.ripkg</a>
   {% endif %}
-  {% if e.ripkg_href or e.lenguaje != 'c' %}
+  {% if e.comando %}
   <span class="comando"><code>{{ e.comando }}</code>
     <button type="button" class="boton boton-chico boton-secundario" data-copiar="{{ e.comando }}">Copiar</button></span>
   {% endif %}

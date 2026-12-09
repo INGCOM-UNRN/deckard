@@ -242,30 +242,6 @@ def test_browser_rich_views(tmp_path):
     assert "Enunciado de prueba" in out_det
 
 
-def test_export_notebook(tmp_path):
-    from deckard.core.models import Ejercicio, NivelBloom
-    from deckard.core.notebook import exportar_ejercicio_notebook
-    import json
-
-    ej = Ejercicio(
-        id="ej_nb",
-        titulo="Ejercicio Notebook",
-        tema="punteros",
-        bloom=NivelBloom.APLICAR,
-        minutos=20,
-        enunciado="Enunciado con *markdown*.",
-        starter_code="int main(void) { return 0; }\n",
-    )
-    nb_file = tmp_path / "ej_nb.ipynb"
-    res = exportar_ejercicio_notebook(ej, nb_file)
-    assert res.is_file()
-
-    data = json.loads(res.read_text(encoding="utf-8"))
-    assert data["nbformat"] == 4
-    assert len(data["cells"]) >= 2
-    assert "Ejercicio Notebook" in "".join(data["cells"][0]["source"])
-
-
 def test_load_checker():
     from deckard.core.models import Ejercicio, NivelBloom
     from deckard.core.load_checker import auditar_carga_horaria, calcular_estadisticas_carga
@@ -329,6 +305,5 @@ def test_sync_git(tmp_path):
     from deckard.core.sync import sincronizar_banco_git
     res = sincronizar_banco_git(tmp_path / "nuevo_banco")
     assert res["ok"] is True
-
 
 

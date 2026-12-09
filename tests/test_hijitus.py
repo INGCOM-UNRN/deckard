@@ -135,6 +135,11 @@ def test_sitio_python(repo):
     ficha = json.loads((sal / "consignas/condicionales/par-o-impar.json").read_text(encoding="utf-8"))
     assert ficha["lenguaje"] == "python" and ficha["archivos_solucion"] is None
     assert ficha["archivos_starter"] == {"starter.py": STARTER}
+    # Nada de C ni de Java en un banco de Python (deckard.core.lenguajes).
+    assert not {"ripkg", "solucion_c", "cabecera_h", "funciones", "contrato", "version_jdk"} & set(ficha)
+    index = (sal / "index.html").read_text(encoding="utf-8")
+    assert "Cómo practicar con hijitus" in index and ".ripkg" not in index and "gradle" not in index
+    assert "Treadstone" not in html and ".ripkg" not in html
 
 
 def _casos(dir_ej: Path, casos: dict) -> None:

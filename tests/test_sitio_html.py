@@ -210,6 +210,12 @@ def test_construye_el_sitio_completo(repo):
     assert 'href="/enunciados/paquetes/sumar.ripkg"' in pagina and "ripley run sumar.ripkg" in pagina
     assert "Ver la solución en C" in pagina and "Prototipos" in pagina
     assert "https://apunte.example/operadores" in pagina
+    # Lo de C sí; lo de Java y de Python, no (deckard.core.lenguajes).
+    assert "Abrir en hijitus" not in pagina and "Contrato" not in pagina and "gradle" not in pagina
+    ficha = json.loads((sal / "consignas/aritmetica/sumar.json").read_text(encoding="utf-8"))
+    assert "int sumar(int a, int b);" in ficha["cabecera_h"] and ficha["ripkg"]
+    assert not {"hijitus_md", "contrato", "version_jdk", "archivos_solucion", "archivos_starter"} & set(ficha)
+    assert "Cómo practicar con ripley" in (sal / "index.html").read_text(encoding="utf-8")
 
     contar = (sal / "consignas/lazos/contar.html").read_text(encoding="utf-8")
     assert "Solución de cátedra" not in contar  # visibilidad oculta
@@ -507,3 +513,20 @@ def test_pie_muestra_fecha_y_enlace_ultimo_commit(repo: Path) -> None:
     assert 'class="pie-meta"' in html_con_git
     assert '<time datetime="2026-12-04T11:05:00-03:00">2026-12-04 11:05</time>' in html_con_git
     assert f'<a href="https://github.com/INGCOM-UNRN-P1/enunciados/commit/{sha}"><code>{corto}</code></a>' in html_con_git
+
+
+def test_sin_deckard_c_no_hay_suites_y_se_avisa(repo, monkeypatch):
+    """Las suites .c las genera deckard-c: sin él, el build falla (o, con --permitir-invalidos, publica sin
+    ellas y lo avisa)."""
+    from deckard.core import lenguajes
+
+    _ejercicio(repo / "banco", "doble", "aritmetica", NivelBloom.APLICAR,
+               funciones=[{"nombre": "doble", "retorno": "int", "parametros": "int x"}],
+               tests_funciones=[{"nombre": "t", "funcion": "doble", "codigo": "assert(doble(2) == 4);"}])
+    monkeypatch.setattr(lenguajes, "comando_herramienta", lambda p: None)
+    res = construir_sitio_html(_opciones(repo))
+    assert not res.publicado and [a.tipo for a in res.errores] == ["deckard_c_faltante"]
+    res = construir_sitio_html(_opciones(repo, permitir_invalidos=True))
+    assert res.publicado and "deckard_c_faltante" in [a.tipo for a in res.advertencias]
+    html = (repo / "_build" / "html" / "consignas" / "aritmetica" / "doble.html").read_text(encoding="utf-8")
+    assert "Treadstone" not in html and "assert(doble(2) == 4);" in html  # los casos se ven igual
