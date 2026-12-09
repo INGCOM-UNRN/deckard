@@ -1,0 +1,293 @@
+{
+  "formato": 1,
+  "descripcion": "Casos de conformidad de la semántica de casos (especificación §3.3). Los corre deckard-python con CPython y hijitus con Pyodide; los dos tienen que dar el veredicto esperado.",
+  "casos": [
+    {
+      "nombre": "mensajes-no-cuentan",
+      "programa": "n = int(input('Número: '))\nprint(n * 2)\n",
+      "entrada": "21\n",
+      "esperada": "42\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "9f8fe43722c27d71640589f4ed37e036fb3ba81fc210651bc32564e3ba24fbec"
+    },
+    {
+      "nombre": "lineas-espacios-finales",
+      "programa": "print('hola   ')\nprint()\n",
+      "entrada": "",
+      "esperada": "hola\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "376d0563009b68d053466923b1e4b6739fcf10293a03532ce46d34ab54bd82f9"
+    },
+    {
+      "nombre": "lineas-blanco-intermedio",
+      "programa": "print('a')\nprint()\nprint('b')\n",
+      "entrada": "",
+      "esperada": "a\nb\n",
+      "comparar": "lineas",
+      "veredicto": "distinto",
+      "huella": "4bde4453c7a55614b16645caf9884e1f14f7ecd74d2951b8f13bcd8af142d58b"
+    },
+    {
+      "nombre": "lineas-mayusculas",
+      "programa": "print('Hola')\n",
+      "entrada": "",
+      "esperada": "hola\n",
+      "comparar": "lineas",
+      "veredicto": "distinto",
+      "huella": "376d0563009b68d053466923b1e4b6739fcf10293a03532ce46d34ab54bd82f9"
+    },
+    {
+      "nombre": "exacto-espacio-final",
+      "programa": "print('hola ')\n",
+      "entrada": "",
+      "esperada": "hola\n",
+      "comparar": "exacto",
+      "veredicto": "distinto",
+      "huella": "0f9e6dbfc212aa32e35f1737fc9eed7f554f40e497d9ebf231eb5bfe3197522a"
+    },
+    {
+      "nombre": "exacto-igual",
+      "programa": "print('hola')\n",
+      "entrada": "",
+      "esperada": "hola\n",
+      "comparar": "exacto",
+      "veredicto": "ok",
+      "huella": "0f9e6dbfc212aa32e35f1737fc9eed7f554f40e497d9ebf231eb5bfe3197522a"
+    },
+    {
+      "nombre": "numeros-tolerancia",
+      "programa": "print(0.1 + 0.2)\n",
+      "entrada": "",
+      "esperada": "0.3\n",
+      "comparar": "numeros",
+      "veredicto": "ok",
+      "huella": "6fbf4e3a582ec3ecab53f61c720f0fb76cb2988e7d51cd134f829a760c74af40"
+    },
+    {
+      "nombre": "numeros-entero-y-decimal",
+      "programa": "print('Promedio:', 7.0)\n",
+      "entrada": "",
+      "esperada": "Promedio: 7\n",
+      "comparar": "numeros",
+      "veredicto": "ok",
+      "huella": "2305ef28c7c535d63d28272b7de99b0c0b8be46c19a870d277327abf61b0379e"
+    },
+    {
+      "nombre": "numeros-distinto",
+      "programa": "print(3.1)\n",
+      "entrada": "",
+      "esperada": "3.2\n",
+      "comparar": "numeros",
+      "veredicto": "distinto",
+      "huella": "014b8c4f055fb13a5bc6b82ed8cd31e024d280039ab7bec6fdd907e1f12ed009"
+    },
+    {
+      "nombre": "numeros-texto",
+      "programa": "print('Promedio:', 7)\n",
+      "entrada": "",
+      "esperada": "Media: 7\n",
+      "comparar": "numeros",
+      "veredicto": "distinto",
+      "huella": "7ac87bc514af2365fd0558489be73380052926389a964c26ca10fbb9d696dc2b"
+    },
+    {
+      "nombre": "lineas-numeros-no",
+      "programa": "print(7.0)\n",
+      "entrada": "",
+      "esperada": "7\n",
+      "comparar": "lineas",
+      "veredicto": "distinto",
+      "huella": "55f6f78af85031adf2c8999f8aeed210de192128a3a3f23296e798c6cb9797f7"
+    },
+    {
+      "nombre": "error-excepcion",
+      "programa": "print('antes')\nprint(1 / 0)\n",
+      "entrada": "",
+      "esperada": "antes\n",
+      "comparar": "lineas",
+      "veredicto": "error",
+      "huella": "0f421e5ff8a40b0fc81a08164a28d28166ed6fc83253503a1323e2d54229ca4e"
+    },
+    {
+      "nombre": "error-sintaxis",
+      "programa": "print('hola'\n",
+      "entrada": "",
+      "esperada": "hola\n",
+      "comparar": "lineas",
+      "veredicto": "error",
+      "huella": "376d0563009b68d053466923b1e4b6739fcf10293a03532ce46d34ab54bd82f9"
+    },
+    {
+      "nombre": "entrada-falta",
+      "programa": "a = input()\nb = input()\nprint(a, b)\n",
+      "entrada": "1\n",
+      "esperada": "1 2\n",
+      "comparar": "lineas",
+      "veredicto": "entrada",
+      "huella": "1ad1a09d544164d26df34832e369f70f157e5164479092e949c4061434567739"
+    },
+    {
+      "nombre": "entrada-sin-salto-final",
+      "programa": "a = input()\nprint(a)\n",
+      "entrada": "fin",
+      "esperada": "fin\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "96d797762426e93dc714ad2097945d79ab8faa214ccc858063330e6ed1649acd"
+    },
+    {
+      "nombre": "tiempo",
+      "programa": "while True:\n    pass\n",
+      "entrada": "",
+      "esperada": "\n",
+      "comparar": "lineas",
+      "veredicto": "tiempo",
+      "huella": "f225e72f3f5082ff4d7a47008d050ed0f678e9572fd1fb05173cb5be3e874748"
+    },
+    {
+      "nombre": "exit-cero",
+      "programa": "import sys\nprint('x')\nsys.exit()\n",
+      "entrada": "",
+      "esperada": "x\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "0dbfc1104a440a50bf732668ce131b090a99d6333e5ac4ae3ccdbd6ec7b3add6"
+    },
+    {
+      "nombre": "exit-distinto-de-cero",
+      "programa": "import sys\nprint('x')\nsys.exit(3)\n",
+      "entrada": "",
+      "esperada": "x\n",
+      "comparar": "lineas",
+      "veredicto": "error",
+      "huella": "0dbfc1104a440a50bf732668ce131b090a99d6333e5ac4ae3ccdbd6ec7b3add6"
+    },
+    {
+      "nombre": "mensaje-sin-salto",
+      "programa": "nombre = input('Nombre: ')\nprint('Hola,', nombre)\n",
+      "entrada": "Ana\n",
+      "esperada": "Hola, Ana\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "02059bfdb11494e4dd337a8d5cc7a726b98e4a4b93087a0c823ccc9e44267309"
+    },
+    {
+      "nombre": "no-ascii",
+      "programa": "print('¿Cuántos años? ñandú')\n",
+      "entrada": "",
+      "esperada": "¿Cuántos años? ñandú\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "0c3059b529da7b20d6a27691cde8bb65abcf41d9c17fa5aceede4bd9d5b2b237"
+    },
+    {
+      "nombre": "print-end",
+      "programa": "print('a', end='')\nprint('b')\n",
+      "entrada": "",
+      "esperada": "ab\n",
+      "comparar": "lineas",
+      "veredicto": "ok",
+      "huella": "24998999313d003b4ac2ac9882b6f21292ad80aea3701b189333b16174847c9b"
+    }
+  ],
+  "huellas": [
+    {
+      "salida": "Total: 7\n",
+      "comparar": "numeros",
+      "normalizada": "Total: 7e0",
+      "huella": "478d48c23bfcb0a2889ff2d2d4f7689645d8bb1e7c2af8a5920bd7e40404d16f"
+    },
+    {
+      "salida": "Total: 7.0\n",
+      "comparar": "numeros",
+      "normalizada": "Total: 7e0",
+      "huella": "478d48c23bfcb0a2889ff2d2d4f7689645d8bb1e7c2af8a5920bd7e40404d16f"
+    },
+    {
+      "salida": "0.30000000000000004\n",
+      "comparar": "numeros",
+      "normalizada": "3e-1",
+      "huella": "6fbf4e3a582ec3ecab53f61c720f0fb76cb2988e7d51cd134f829a760c74af40"
+    },
+    {
+      "salida": "123456788.5\n",
+      "comparar": "numeros",
+      "normalizada": "1.23456788e8",
+      "huella": "941c4e20c5baaf1866ea3f0329dae74a2442d4f370a9f3935c3fe0c7cf656687"
+    },
+    {
+      "salida": "123456789.5\n",
+      "comparar": "numeros",
+      "normalizada": "1.2345679e8",
+      "huella": "92d51b888dccdc9188062916f1735a8d493d572d59933f03ba41768b8eb6d055"
+    },
+    {
+      "salida": "999999999.5\n",
+      "comparar": "numeros",
+      "normalizada": "1e9",
+      "huella": "6cffbea27774d5a77fc434e0260a40fff5a9d884b9155f3631e90236c74c07f7"
+    },
+    {
+      "salida": "-2.5 1e-13 -0.0\n",
+      "comparar": "numeros",
+      "normalizada": "-2.5e0 0 0",
+      "huella": "d4aab8a01c9c61b578604ad242e73e6dfe63d537206823a79836c6ad096148e4"
+    },
+    {
+      "salida": "1e+21 1.5e-07 2e16\n",
+      "comparar": "numeros",
+      "normalizada": "1e21 1.5e-7 2e16",
+      "huella": "374fdbe929a12c50c57077308356739be8c1085db2192988b90ca4f552220ca2"
+    },
+    {
+      "salida": "1_000 .5 5.\n",
+      "comparar": "numeros",
+      "normalizada": "1e3 5e-1 5e0",
+      "huella": "1b3dad4b69248a8040afa36ab6d1acd5740a9fb57f558230af6aa62afd05fa81"
+    },
+    {
+      "salida": "inf nan 0x10 abc\n",
+      "comparar": "numeros",
+      "normalizada": "inf nan 0x10 abc",
+      "huella": "0b03cabdee21d5169f0a2c8d64fd8d455b5c97ad0600db8c3a5d0e4488a36428"
+    },
+    {
+      "salida": "1234567891234\n",
+      "comparar": "numeros",
+      "normalizada": "1.23456789e12",
+      "huella": "ab242a1b6f7e04fc28d4f29ef604d86e8f3c5c60da5e30a83fbeeb02033dace2"
+    },
+    {
+      "salida": "0.000123456789012\n",
+      "comparar": "numeros",
+      "normalizada": "1.23456789e-4",
+      "huella": "763ffd981771e062b507221c28b1f1dfde955b0d10334824f161086c9d7b76e2"
+    },
+    {
+      "salida": "a  \n\nb\n\n\n",
+      "comparar": "lineas",
+      "normalizada": "a\n\nb",
+      "huella": "08b5f5ee4f3bcd6b74035b8fc859f0cecb68bd3dd558eec20ef3aea44edab9da"
+    },
+    {
+      "salida": "hola \n",
+      "comparar": "exacto",
+      "normalizada": "hola \n",
+      "huella": "9432a6922012550a83cb353659bc79d05b0114e4329939595028d2ff454ae53e"
+    },
+    {
+      "salida": "¿Cuántos? ñandú\r\n",
+      "comparar": "lineas",
+      "normalizada": "¿Cuántos? ñandú",
+      "huella": "025a9fd7af20c6d30259b9b5d3a85e32f884d259dee2117bcfb161b19406a3f4"
+    },
+    {
+      "salida": "",
+      "comparar": "lineas",
+      "normalizada": "",
+      "huella": "f225e72f3f5082ff4d7a47008d050ed0f678e9572fd1fb05173cb5be3e874748"
+    }
+  ]
+}

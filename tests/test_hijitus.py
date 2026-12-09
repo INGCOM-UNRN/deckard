@@ -139,6 +139,7 @@ def test_sitio_python(repo):
 
 def _casos(dir_ej: Path, casos: dict) -> None:
     (dir_ej / "tests" / "ocultos").mkdir(parents=True, exist_ok=True)
+    (dir_ej / "tests" / "verificacion").mkdir(parents=True, exist_ok=True)
     for nombre, (ent, sal) in casos.items():
         destino = dir_ej / "tests" / nombre
         destino.with_suffix(".in").write_text(ent, encoding="utf-8")
@@ -147,7 +148,7 @@ def _casos(dir_ej: Path, casos: dict) -> None:
 
 def test_ficha_casos_y_explicacion(repo):
     d = repo / "banco" / "condicionales" / "par-o-impar"
-    _casos(d, {"01_par": ("4\n", "par\n"), "ocultos/01_oculto": ("6\n", "par\n")})
+    _casos(d, {"01_par": ("4\n", "par\n"), "ocultos/01_oculto": ("6\n", "par\n"), "verificacion/borde": ("-3\n", "impar\n")})
     (d / "explicacion.md").write_text("El resto de dividir por 2 es **0** en los pares.\n", encoding="utf-8")
     with (d / "ejercicio.yaml").open("a", encoding="utf-8") as f:
         f.write("comparar: numeros\n")
@@ -159,6 +160,10 @@ def test_ficha_casos_y_explicacion(repo):
     ficha = json.loads((sal / "consignas/condicionales/par-o-impar.json").read_text(encoding="utf-8"))
     assert ficha["comparar"] == "numeros"
     assert ficha["casos"] == [{"nombre": "01_par", "entrada": "4\n", "salida": "par\n"}]  # sin los ocultos
+    # La verificación, sin la salida: la entrada en base64 y la huella.
+    from deckard.core.huella_casos import huella
+    assert ficha["verificacion"] == [{"nombre": "borde", "entrada_b64": "LTMK", "huella": huella("impar\n", "numeros")}]
+    assert "impar\\n" not in json.dumps(ficha)
     html = (sal / "consignas/condicionales/par-o-impar.html").read_text(encoding="utf-8")
     assert '<div class="explicacion">' in html and "<strong>0</strong>" in html
     md = (sal / "consignas/condicionales/par-o-impar.hijitus.md").read_text(encoding="utf-8")
@@ -217,3 +222,19 @@ def test_export_apunte_python(repo):
     assert f"({base}/consignas/condicionales/tema-condicionales.html)" in bloque
     assert "[hijitus](https://ingcom-unrn.github.io/hijitus/)" in bloque and ".ripkg" not in bloque
     assert f"({base}/par-o-impar)" in planificar_apunte(repo / "banco", repo / "temas.yaml", apunte, html=False).bloques["2_control.md"]
+
+
+_CONF = json.loads((Path(__file__).parent / "fixtures" / "conformidad-casos-python.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("h", _CONF["huellas"])
+def test_huella_conformidad(h):
+    from deckard.core.huella_casos import huella, normalizar
+    assert normalizar(h["salida"], h["comparar"]) == h["normalizada"]
+    assert huella(h["salida"], h["comparar"]) == h["huella"]
+
+
+@pytest.mark.parametrize("c", _CONF["casos"], ids=[c["nombre"] for c in _CONF["casos"]])
+def test_huella_casos(c):
+    from deckard.core.huella_casos import huella
+    assert huella(c["esperada"], c["comparar"]) == c["huella"]

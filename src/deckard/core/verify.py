@@ -130,7 +130,7 @@ def _verificar_python(dir_ejercicio: Path, ej, timeout: int) -> ResultadoVerify:
     tiene nada que correr."""
 
     tests = dir_ejercicio / "tests"
-    hay_casos = tests.is_dir() and any(tests.glob("*.out"))
+    hay_casos = tests.is_dir() and (any(tests.glob("*.out")) or any(tests.glob("verificacion/*.out")))
     if not (dir_ejercicio / "solucion.py").is_file():
         if not ej.hijitus and not hay_casos:
             return ResultadoVerify(ej.id, True, "sin código: se resuelve en el sitio")

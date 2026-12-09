@@ -44,6 +44,7 @@ from deckard.core.diagramas_sitio import (
 )
 from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
+from deckard.core.huella_casos import casos_verificacion
 from deckard.core.hijitus import consigna_hijitus_md, enlace_guia_hijitus, enlace_hijitus, figuras_a_imagenes, url_repositorio
 from deckard.core.init_tests import generar_suite_tests_c
 from deckard.core.markdown_html import (
@@ -988,10 +989,14 @@ class _Constructor:
             "repositorio": self._repo_href(e),
         })
         if e.ejercicio.es_python:
-            # Los casos públicos con la semántica de deckard-python §3 (los de tests/ocultos/ no salen).
+            # Los casos públicos con la semántica de deckard-python §3, y los de verificación sin
+            # la salida (§3.4). Los de tests/ocultos/ no salen.
             entrada["comparar"] = e.ejercicio.comparar or "lineas"
             entrada["casos"] = [{"nombre": c["nombre"], "entrada": c["entrada"], "salida": c["salida"]}
                                 for c in cargar_tests_ejercicio(e.dir)]
+            verificacion = casos_verificacion(e.dir, entrada["comparar"]) if e.dir else []
+            if verificacion:
+                entrada["verificacion"] = verificacion
         entrada = {"formato": FORMATO_FICHA, **{k: v for k, v in entrada.items() if k != "formato"}}
         destino = self.tmp / (_sin_ext(pagina) + ".json")
         destino.parent.mkdir(parents=True, exist_ok=True)
