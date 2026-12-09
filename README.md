@@ -212,7 +212,7 @@ El build es atómico: se arma al lado de `--salida` y sólo la reemplaza si no h
 
 Un ejercicio Python se reconoce por `solucion.py` o `starter.py` (o `lenguaje: python`; un banco entero, con
 `lenguaje: python` en la raíz de `temas.yaml`). El análisis propio de Python (casos, estilo, `verify`) es de
-[deckard-python](../deckard-python); el núcleo sólo carga, publica y enlaza.
+[deckard-python](https://github.com/INGCOM-UNRN/deckard-python); el núcleo sólo carga, publica y enlaza.
 
 ```text
 banco/<tema>/<id>/
