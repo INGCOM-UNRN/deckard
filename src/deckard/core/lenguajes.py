@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -144,6 +145,19 @@ class HerramientaFallo(RuntimeError):
     """La herramienta corrió pero no devolvió el JSON esperado."""
 
 
+RE_REQUISITO = re.compile(r"^(git\+|https?://)|\s@\s*git\+")
+
+
+def variable_con_paquete(p: PerfilLenguaje) -> Optional[str]:
+    """Un aviso si la variable de la herramienta trae el paquete (`git+https://…`) en lugar del comando:
+    el error típico de un workflow que la usa también para `uvx --with`."""
+    valor = os.environ.get(p.variable or "", "")
+    if p.variable and RE_REQUISITO.search(valor):
+        return (f"{p.variable} tiene un paquete ({valor}), no el comando de {p.herramienta}: en el CI, "
+                f"poné el paquete en otra variable ({p.variable}_PKG) para `uvx --with` y no definas {p.variable}")
+    return None
+
+
 def comando_herramienta(p: PerfilLenguaje) -> Optional[List[str]]:
     """El comando de la herramienta del lenguaje: su variable de entorno (con argumentos), el del PATH
     o el módulo instalado junto a deckard. None si no hay ninguno (o el lenguaje no tiene)."""
@@ -162,6 +176,9 @@ def comando_herramienta(p: PerfilLenguaje) -> Optional[List[str]]:
 def llamar(p: PerfilLenguaje, argumentos: Sequence[str], timeout: Optional[float] = None) -> Dict[str, Any]:
     """Corre `<herramienta> <argumentos> --json` y devuelve el JSON. `HerramientaNoDisponible` si no está;
     `HerramientaFallo` si no responde JSON (o se pasa del tiempo)."""
+    aviso = variable_con_paquete(p)
+    if aviso:
+        raise HerramientaFallo(aviso)
     cmd = comando_herramienta(p)
     if cmd is None:
         raise HerramientaNoDisponible(p)

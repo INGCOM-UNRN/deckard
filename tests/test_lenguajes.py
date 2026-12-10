@@ -63,3 +63,15 @@ def test_el_modulo_instalado_sirve(monkeypatch):
 def test_los_comandos_de_c_dicen_a_donde_pasaron(viejo, nuevo):
     r = runner.invoke(app, viejo)
     assert r.exit_code == 2 and f"`{nuevo}`" in r.output
+
+
+def test_la_variable_con_el_paquete_se_explica(monkeypatch):
+    """Un workflow con `DECKARD_C: git+https://…` para `uvx --with` (el CI del banco de C, 2026-12-10)."""
+    from deckard.core.lenguajes import variable_con_paquete
+
+    monkeypatch.setenv("DECKARD_C", "git+https://github.com/INGCOM-UNRN-P1/deckard-c@abc")
+    assert "DECKARD_C_PKG" in variable_con_paquete(perfil("c"))
+    with pytest.raises(HerramientaFallo, match="tiene un paquete"):
+        llamar(perfil("c"), ["lint"])
+    monkeypatch.setenv("DECKARD_C", "uv run --project ../deckard-c deckard-c")
+    assert variable_con_paquete(perfil("c")) is None

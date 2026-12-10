@@ -138,18 +138,19 @@ def diagnosticar(banco: Optional[Path] = None) -> List[Dict[str, Any]]:
 def chequeos_herramientas_de_lenguaje(lenguajes: Set[str]) -> List[Dict[str, Any]]:
     """deckard-c y deckard-python: lo técnico de cada lenguaje (`deckard.core.lenguajes`). Requerida la del
     lenguaje del banco; sin banco, se informan como opcionales."""
-    from deckard.core.lenguajes import PERFILES, comando_herramienta
+    from deckard.core.lenguajes import PERFILES, comando_herramienta, variable_con_paquete
 
     out = []
     for clave, p in PERFILES.items():
         if not p.herramienta:
             continue
-        cmd = comando_herramienta(p)
+        aviso = variable_con_paquete(p)
+        cmd = None if aviso else comando_herramienta(p)
         out.append({
             "nombre": p.herramienta,
             "requerido": clave in lenguajes,
             "ok": cmd is not None,
-            "detalle": " ".join(cmd) if cmd else f"No encontrado (PATH, ${p.variable} ni el módulo {p.modulo})",
+            "detalle": aviso or (" ".join(cmd) if cmd else f"No encontrado (PATH, ${p.variable} ni el módulo {p.modulo})"),
             "proposito": f"verify, lint y el sitio de los ejercicios {p.nombre}",
             "sugerencia": "" if cmd else p.instalar,
         })
