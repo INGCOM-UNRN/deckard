@@ -6,6 +6,12 @@ versiones según [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Agregado
+
+- La ficha JSON de un ejercicio Python lleva `pruebas`: las de `tests/pruebas.yaml` (deckard-python §3.5,
+  de entrada y salida o de funciones, con mensajes) tal como las publica `deckard-python pruebas --publicar`,
+  sin las ocultas y con las opacas en huellas. Un `pruebas.yaml` inválido hace fallar el sitio.
+
 ### Cambiado
 
 - Lo técnico de C pasó a [deckard-c](https://github.com/INGCOM-UNRN-P1/deckard-c), que deckard llama como

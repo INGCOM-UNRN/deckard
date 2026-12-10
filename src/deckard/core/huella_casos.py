@@ -15,7 +15,7 @@ import hashlib
 import math
 import re
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List
 
 CIFRAS = 9
 _REPR = re.compile(r"^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$")
@@ -88,3 +88,26 @@ def casos_verificacion(dir_ejercicio: Path, modo: str) -> List[Dict[str, str]]:
         out.append({"nombre": n, "entrada_b64": base64.b64encode(entrada.encode("utf-8")).decode("ascii"),
                     "huella": huella(leer(d / f"{n}.out"), modo)})
     return out
+
+
+def pruebas_publicadas(dir_ejercicio: Path, modo: str, ejercicio: str = "") -> List[Dict[str, Any]]:
+    """Las de `tests/pruebas.yaml` (deckard-python §3.5) como van a la ficha: sin las ocultas y con las
+    opacas en huellas. Las publica deckard-python (`pruebas --publicar`), así la validación y las huellas
+    son una sola; sin ese archivo no hace falta tenerlo instalado."""
+    archivo = dir_ejercicio / "tests" / "pruebas.yaml"
+    if not archivo.is_file():
+        return []
+    from deckard.core.lenguajes import HerramientaFallo, HerramientaNoDisponible, llamar, perfil
+    from deckard.core.sitio import SitioError
+
+    donde = f"{ejercicio or dir_ejercicio.name}: tests/pruebas.yaml"
+    try:
+        datos = llamar(perfil("python"), ["pruebas", str(archivo), "--publicar", "--comparar", modo], timeout=60)
+    except (HerramientaNoDisponible, HerramientaFallo) as exc:
+        raise SitioError(f"{donde}: {exc}") from None
+    if not datos.get("ok"):
+        raise SitioError(f"{donde}: {datos.get('error')}")
+    pruebas = datos.get("pruebas")
+    if not isinstance(pruebas, list):
+        raise SitioError(f"{donde}: deckard-python no devolvió las pruebas publicadas")
+    return pruebas

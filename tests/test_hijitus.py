@@ -175,6 +175,32 @@ def test_ficha_casos_y_explicacion(repo):
     assert "resto de dividir" not in md  # la explicación nunca va a hijitus
 
 
+def test_ficha_pruebas_yaml(repo, monkeypatch, tmp_path):
+    """tests/pruebas.yaml (deckard-python §3.5) va a la ficha tal como lo publica deckard-python."""
+    d = repo / "banco" / "condicionales" / "par-o-impar"
+    (d / "tests").mkdir(parents=True, exist_ok=True)
+    (d / "tests" / "pruebas.yaml").write_text("formato: 1\npruebas: []\n", encoding="utf-8")
+    falso = tmp_path / "dp.py"
+    falso.write_text(
+        "import json, sys\n"
+        "assert sys.argv[1] == 'pruebas' and sys.argv[2].endswith('tests/pruebas.yaml')\n"
+        "assert sys.argv[3:] == ['--publicar', '--comparar', 'lineas', '--json'], sys.argv\n"
+        "malo = 'malo' in open(sys.argv[2]).read()\n"
+        "print(json.dumps({'ok': False, 'error': 'prueba 1: falta «salida»'} if malo else\n"
+        "  {'ok': True, 'error': None, 'formato': 1, 'pruebas': [{'nombre': 'f', 'funcion': 'f', 'resultado_py': '2.0'}]}))\n")
+    monkeypatch.setenv("DECKARD_PYTHON", f"python3 {falso}")
+    sal = repo / "_build" / "html"
+    opciones = OpcionesHtml(banco=repo / "banco", salida=sal, temas=repo / "temas.yaml", dir_guias=repo / "guias")
+    res = construir_sitio_html(opciones)
+    assert res.publicado, res.como_json()
+    ficha = json.loads((sal / "consignas/condicionales/par-o-impar.json").read_text(encoding="utf-8"))
+    assert ficha["pruebas"] == [{"nombre": "f", "funcion": "f", "resultado_py": "2.0"}]
+    # Un pruebas.yaml inválido no se publica a medias: el sitio falla con el error de deckard-python.
+    (d / "tests" / "pruebas.yaml").write_text("formato: 1  # malo\n", encoding="utf-8")
+    with pytest.raises(Exception, match="par-o-impar: tests/pruebas.yaml: prueba 1: falta «salida»"):
+        construir_sitio_html(opciones)
+
+
 def test_verify_python(repo, monkeypatch, tmp_path):
     from deckard.core import verify
 

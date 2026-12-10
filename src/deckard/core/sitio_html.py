@@ -44,7 +44,7 @@ from deckard.core.diagramas_sitio import (
 )
 from deckard.core.export import renderizar_ejercicio_md
 from deckard.core.export_plantillas import cargar_tests_ejercicio, desplegar_contratos
-from deckard.core.huella_casos import casos_verificacion
+from deckard.core.huella_casos import casos_verificacion, pruebas_publicadas
 from deckard.core.hijitus import consigna_hijitus_md, enlace_guia_hijitus, enlace_hijitus, figuras_a_imagenes, url_repositorio
 from deckard.core.lenguajes import HerramientaFallo, HerramientaNoDisponible, llamar, perfil
 from deckard.core.markdown_html import (
@@ -1022,6 +1022,9 @@ class _Constructor:
             verificacion = casos_verificacion(e.dir, entrada["comparar"]) if e.dir else []
             if verificacion:
                 entrada["verificacion"] = verificacion
+            pruebas = pruebas_publicadas(e.dir, entrada["comparar"], e.ejercicio.id) if e.dir else []
+            if pruebas:
+                entrada["pruebas"] = pruebas
         entrada = {"formato": FORMATO_FICHA, **{k: v for k, v in entrada.items() if k != "formato"}}
         destino = self.tmp / (_sin_ext(pagina) + ".json")
         destino.parent.mkdir(parents=True, exist_ok=True)
