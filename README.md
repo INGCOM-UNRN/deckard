@@ -492,14 +492,14 @@ propias plantillas las usa sin `--template`.
 ### Requisitos
 
 - Python ≥ 3.11 y [uv](https://docs.astral.sh/uv/getting-started/installation/).
-- Programas del sistema: `gcc`, `typst`.
+- Programas del sistema: `typst`.
 
-| Sistema | `gcc` | `typst` |
-|:--|:--|:--|
-| Debian / Ubuntu | `sudo apt install gcc` | binario de https://github.com/typst/typst/releases |
-| Fedora | `sudo dnf install gcc` | binario de https://github.com/typst/typst/releases |
-| Windows | incluido en el entorno de la cátedra (MSYS2 UCRT64) | `winget install --id Typst.Typst` |
-| macOS | `xcode-select --install` (clang como `gcc`) | `brew install typst` |
+| Sistema | `typst` |
+|:--|:--|
+| Debian / Ubuntu | binario de https://github.com/typst/typst/releases |
+| Fedora | binario de https://github.com/typst/typst/releases |
+| Windows | `winget install --id Typst.Typst` |
+| macOS | `brew install typst` |
 
 ### Comandos
 
