@@ -571,7 +571,7 @@ requires-dist = [
     { name = "anthropic", marker = "extra == 'ai'", specifier = ">=1.11.0" },
     { name = "deckard-c", marker = "extra == 'c'", git = "https://github.com/INGCOM-UNRN-P1/deckard-c?rev=bf45f8565236c44bedfc1f1b5184c01025c5a2d0" },
     { name = "deckard-c", extras = ["ecosistema"], marker = "extra == 'ecosistema'", git = "https://github.com/INGCOM-UNRN-P1/deckard-c?rev=bf45f8565236c44bedfc1f1b5184c01025c5a2d0" },
-    { name = "deckard-python", marker = "extra == 'python'", git = "https://github.com/INGCOM-UNRN/deckard-python?rev=a724f1b0cee2d4f3c1919a83a562e0f370e8e086" },
+    { name = "deckard-python", marker = "extra == 'python'", git = "https://github.com/INGCOM-UNRN/deckard-python?rev=c2aac05bd1b80df0c501e095911153a5d59f8fe2" },
     { name = "google-genai", marker = "extra == 'ai'", specifier = ">=2.4.0" },
     { name = "jinja2", specifier = ">=3.1.0" },
     { name = "markdown", specifier = ">=3.5.0" },
@@ -611,7 +611,10 @@ ecosistema = [
 [[package]]
 name = "deckard-python"
 version = "0.1.0"
-source = { git = "https://github.com/INGCOM-UNRN/deckard-python?rev=a724f1b0cee2d4f3c1919a83a562e0f370e8e086#a724f1b0cee2d4f3c1919a83a562e0f370e8e086" }
+source = { git = "https://github.com/INGCOM-UNRN/deckard-python?rev=c2aac05bd1b80df0c501e095911153a5d59f8fe2#c2aac05bd1b80df0c501e095911153a5d59f8fe2" }
+dependencies = [
+    { name = "pyyaml" },
+]
 
 [[package]]
 name = "distro"
